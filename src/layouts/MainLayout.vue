@@ -17,7 +17,7 @@ import { shouldDeleteTorrent, trashTorrentFile } from '@/composables/useDownload
 import { getTaskName, resolveOpenTarget, checkTaskIsSharing, getTaskSharingKind } from '@shared/utils'
 import type { TaskSharingKind } from '@shared/utils/task'
 import type { Aria2Task, FloatWindowMode, TaskSnapshot } from '@shared/types'
-import { ARIA2_ERROR_CODES } from '@shared/aria2ErrorCodes'
+import { describeTaskError } from '@shared/aria2ErrorCodes'
 import { FLOAT_WINDOW_MODE_LABELS } from '@shared/constants'
 import { useHistoryStore } from '@/stores/history'
 import { useDatabaseStore } from '@/stores/database'
@@ -568,8 +568,7 @@ onMounted(async () => {
   async function onTaskError(task: Aria2Task): Promise<void> {
     if (isMetadataTask(task)) return
     taskStore.fetchList().catch((e) => logger.debug('Lifecycle.taskCounts.error', e))
-    const i18nKey = task.errorCode ? ARIA2_ERROR_CODES[task.errorCode] : undefined
-    const errorText = i18nKey ? t(i18nKey) : task.errorMessage || t('task.error-unknown')
+    const errorText = describeTaskError(task, t)
     handleTaskError(task, errorText, {
       messageError: message.error,
       t,

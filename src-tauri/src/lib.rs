@@ -635,10 +635,12 @@ fn handle_run_event(app: &tauri::AppHandle, event: tauri::RunEvent) {
         }
         tauri::RunEvent::Exit if !SHUTDOWN_DONE.load(std::sync::atomic::Ordering::SeqCst) => {
             // Bounded: on the main thread, a task waiting for it must not hang the exit.
-            let finished = tauri::async_runtime::block_on(tokio::time::timeout(
-                std::time::Duration::from_secs(5),
-                shut_down(app),
-            ));
+            // The timer is created inside the future: macOS delivers this event from
+            // `applicationWillTerminate` (Dock Quit, logout), outside the runtime
+            // context, where constructing it would panic and skip the shutdown (#849).
+            let finished = tauri::async_runtime::block_on(async {
+                tokio::time::timeout(std::time::Duration::from_secs(5), shut_down(app)).await
+            });
             if finished.is_err() {
                 log::warn!("app:exit — shutdown timed out");
             }

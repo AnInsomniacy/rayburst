@@ -115,8 +115,8 @@ export function buildNaiveTheme(tokens: AppColorTokens): GlobalThemeOverrides {
       borderColor: tokens.outlineVariant,
       dividerColor: tokens.outlineVariant,
       borderRadius: '6px',
-      fontFamily:
-        '"Monospaced Number", "Chinese Quote", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif',
+      // The stack follows the interface language (see shared/fonts.ts).
+      fontFamily: 'var(--font-family)',
     },
     Tooltip: {
       color: tokens.inverseSurface,

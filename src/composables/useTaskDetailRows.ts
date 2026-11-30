@@ -61,6 +61,24 @@ export function buildFileDetailRows(files: Aria2File[]): FileDetailRow[] {
   })
 }
 
+/**
+ * The whole `bt-file-priority` value after one file changes. The option
+ * replaces every earlier entry, so the other files keep their current
+ * priority by being listed too (#843).
+ */
+export function filePriorityOption(
+  rows: readonly FileDetailRow[],
+  overrides: Readonly<Record<number, BtFilePriority>>,
+  changed: { idx: number; priority: BtFilePriority },
+): string {
+  return rows
+    .map((row) => {
+      const priority = row.idx === changed.idx ? changed.priority : (overrides[row.idx] ?? row.priority)
+      return `${row.idx}=${priority}`
+    })
+    .join(',')
+}
+
 export function buildSourceDetailRows(task: Aria2Task | null | undefined): SourceDetailRow[] {
   return (task?.files ?? []).flatMap((file) =>
     (file.uris ?? []).map((uri, uriIndex) => ({

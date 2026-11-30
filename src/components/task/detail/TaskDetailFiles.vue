@@ -5,7 +5,7 @@ import { NDataTable, NSelect } from 'naive-ui'
 import { bytesToSize } from '@shared/utils'
 import { calcColumnWidth } from '@shared/utils/calcColumnWidth'
 import type { Aria2File, BtFilePriority } from '@shared/types'
-import { buildFileDetailRows, type FileDetailRow } from '@/composables/useTaskDetailRows'
+import { buildFileDetailRows, filePriorityOption, type FileDetailRow } from '@/composables/useTaskDetailRows'
 import { renderDetailCopyableText } from './TaskDetailShared'
 import { changeOption } from '@/api/aria2'
 import { useAppMessage } from '@/composables/useAppMessage'
@@ -44,7 +44,8 @@ async function updatePriority(row: FileDetailRow, priority: BtFilePriority) {
   if (!props.gid || !props.editable || pendingPriority.value !== null) return
   pendingPriority.value = row.idx
   try {
-    await changeOption({ gid: props.gid, options: { 'bt-file-priority': `${row.idx}=${priority}` } })
+    const value = filePriorityOption(rows.value, priorityOverrides.value, { idx: row.idx, priority })
+    await changeOption({ gid: props.gid, options: { 'bt-file-priority': value } })
     priorityOverrides.value = { ...priorityOverrides.value, [row.idx]: priority }
     message.success(t('task.options-applied'))
   } catch (error) {

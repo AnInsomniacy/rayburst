@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Aria2Task } from '@shared/types'
 import {
+  buildFileDetailRows,
   buildPeerDetailRows,
+  filePriorityOption,
   buildSourceDetailRows,
   peerRowsSignature,
   sourceRowsSignature,
@@ -33,6 +35,28 @@ function makeTask(uri: string): Aria2Task {
     ],
   }
 }
+
+describe('filePriorityOption', () => {
+  const file = (index: string, selected: string, priority?: 'off' | 'normal' | 'high' | 'top') => ({
+    index,
+    path: `/downloads/t/${index}.bin`,
+    length: '10',
+    completedLength: '0',
+    selected,
+    uris: [],
+    ...(priority ? { priority } : {}),
+  })
+
+  it('keeps the priorities of the other files when one changes (#843)', () => {
+    const rows = buildFileDetailRows([file('1', 'true', 'top'), file('2', 'true'), file('3', 'false')])
+    expect(filePriorityOption(rows, {}, { idx: 2, priority: 'high' })).toBe('1=top,2=high,3=off')
+  })
+
+  it('includes changes made earlier in the same view', () => {
+    const rows = buildFileDetailRows([file('1', 'true'), file('2', 'true')])
+    expect(filePriorityOption(rows, { 1: 'top' }, { idx: 2, priority: 'off' })).toBe('1=top,2=off')
+  })
+})
 
 describe('buildSourceDetailRows', () => {
   it('uses short stable keys instead of full URLs', () => {
