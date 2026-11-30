@@ -1,8 +1,7 @@
-; The scoped hooks below replace Tauri's basename-only process check, which
-; could terminate a different Rayburst installation.
-!macroundef CheckIfAppIsRunning
-!macro CheckIfAppIsRunning executableName productName
-!macroend
+; Tauri includes this file before its own macros and, since bundler 2.11, checks
+; for running copies through the Restart Manager on the exact installed
+; executable, so another Rayburst installation is never touched. The hooks
+; below stop this installation's app and engine first.
 
 ; Run the new executable from NSIS-owned temporary storage. No installed file
 ; is replaced until the exact installation's processes have exited.
