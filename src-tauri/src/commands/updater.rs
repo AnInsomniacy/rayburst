@@ -259,11 +259,37 @@ fn build_updater(
     }
     let endpoint =
         Url::parse(&endpoint_for_channel(channel)).map_err(|e| AppError::Updater(e.to_string()))?;
-    app.updater_builder()
+    let builder = app
+        .updater_builder()
         .endpoints(vec![endpoint])
-        .map_err(|e| AppError::Updater(e.to_string()))?
+        .map_err(|e| AppError::Updater(e.to_string()))?;
+    // The installer finds the previous location in the registry. After a
+    // system reinstall that entry is gone and the update would land in the
+    // default folder while the old copy stays (#847), so it is told where the
+    // running app lives. The installer honours `/D=` over the registry from
+    // Tauri CLI 2.13 (bundler 2.11) on. Development builds run from the
+    // target folder.
+    #[cfg(windows)]
+    let builder = match std::env::current_exe()
+        .ok()
+        .filter(|_| !cfg!(debug_assertions))
+        .and_then(|exe| nsis_install_dir_arg(&exe))
+    {
+        Some(arg) => builder.installer_arg(arg),
+        None => builder,
+    };
+    builder
         .build()
         .map_err(|e| AppError::Updater(e.to_string()))
+}
+
+/// `/D=<folder of the executable>` for the NSIS installer. NSIS reads the
+/// value unquoted up to the end of the command line, so it must come last;
+/// it is the only argument added after the updater's own.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn nsis_install_dir_arg(exe: &std::path::Path) -> Option<String> {
+    let dir = exe.parent()?.to_str()?;
+    (!dir.is_empty()).then(|| format!("/D={dir}"))
 }
 
 /// Reads a channel's metadata through the engine.
@@ -595,6 +621,24 @@ mod tests {
         assert!(!state.is_cancelled());
         state.cancel();
         assert!(state.is_cancelled());
+    }
+
+    // ── nsis_install_dir_arg ────────────────────────────────────────
+
+    #[test]
+    fn install_dir_argument_names_the_running_app_folder() {
+        let exe = std::path::Path::new(r"D:\Apps\Rayburst Next\rayburst.exe");
+        let expected = if cfg!(windows) {
+            Some(r"/D=D:\Apps\Rayburst Next".to_string())
+        } else {
+            // Backslashes are no separators off Windows: no parent folder.
+            None
+        };
+        assert_eq!(nsis_install_dir_arg(exe), expected);
+        assert_eq!(
+            nsis_install_dir_arg(std::path::Path::new("rayburst.exe")),
+            None
+        );
     }
 
     // ── endpoint_for_channel ────────────────────────────────────────

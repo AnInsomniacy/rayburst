@@ -34,7 +34,7 @@
   },
   "bundle": {
     "active": true,
-    "targets": "all",
+    "targets": ["app", "dmg", "nsis", "msi", "deb", "rpm", "appimage"],
     "publisher": "AnInsomniacy",
     "copyright": "Copyright (c) 2025-present AnInsomniacy",
     "createUpdaterArtifacts": false,
