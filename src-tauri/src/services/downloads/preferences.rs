@@ -28,6 +28,13 @@ pub(crate) struct Preferences {
     pub(super) bittorrent_enabled: bool,
 }
 
+impl Preferences {
+    fn remembered_directory(&self) -> Option<&str> {
+        (self.remember_save_location && !self.last_save_location.is_empty())
+            .then_some(self.last_save_location.as_str())
+    }
+}
+
 fn enabled() -> bool {
     true
 }
@@ -129,20 +136,43 @@ pub(crate) fn load(app: &AppHandle) -> Result<Preferences, AppError> {
     Ok(serde_json::from_value(value)?)
 }
 
-pub(super) fn validate_save_location(app: &AppHandle, options: &Value) -> Result<(), AppError> {
-    let prefs = load(app)?;
-    if prefs.remember_save_location
-        && !prefs.last_save_location.is_empty()
-        && options["dir"].as_str() == Some(&prefs.last_save_location)
-        && !std::fs::metadata(&prefs.last_save_location)
-            .map_err(AppError::from)?
-            .is_dir()
-    {
-        return Err(AppError::InvalidInput(
-            "The remembered save location is not a directory".into(),
-        ));
+/// Use an existing remembered directory, falling back to the configured base.
+/// Resolution does not create a stale remembered path.
+pub(crate) fn resolve_save_location<'a>(
+    configured_dir: &'a str,
+    remembered_dir: Option<&'a str>,
+) -> &'a str {
+    let Some(remembered_dir) = remembered_dir.filter(|dir| !dir.is_empty()) else {
+        return configured_dir;
+    };
+    match std::fs::metadata(remembered_dir) {
+        Ok(metadata) if metadata.is_dir() => return remembered_dir,
+        Ok(_) => log::warn!(
+            "downloads: remembered save location '{remembered_dir}' is not a directory; using configured directory '{configured_dir}'"
+        ),
+        Err(error) => log::warn!(
+            "downloads: remembered save location '{remembered_dir}' is unavailable; using configured directory '{configured_dir}': {error}"
+        ),
     }
-    Ok(())
+    configured_dir
+}
+
+/// Recheck a remembered path that may have disappeared while the dialog was open.
+/// Other explicit task directories remain owned by the caller.
+pub(super) fn apply_save_location(prefs: &Preferences, options: &mut Value) {
+    let Some(remembered_dir) = prefs.remembered_directory() else {
+        return;
+    };
+    if options["dir"].as_str() != Some(remembered_dir) {
+        return;
+    }
+    let directory = resolve_save_location(&prefs.dir, Some(remembered_dir));
+    if !directory.is_empty() {
+        options["dir"] = directory.into();
+    } else if let Some(options) = options.as_object_mut() {
+        // An empty configured path leaves the engine's default in effect.
+        options.remove("dir");
+    }
 }
 
 fn matches(pattern: &str, value: &str) -> bool {
@@ -262,22 +292,17 @@ pub(super) fn options(prefs: &Preferences, request: &AddRequest) -> Result<Value
     .flatten()
     .collect();
     let mut options = json!({});
-    if !prefs.dir.is_empty() {
-        options["dir"] = prefs.dir.clone().into();
+    let remembered_dir = prefs.remembered_directory();
+    let directory = resolve_save_location(&prefs.dir, remembered_dir);
+    if !directory.is_empty() {
+        options["dir"] = directory.into();
     }
     if let Some(name) = request.filename.as_ref().filter(|name| !name.is_empty()) {
         options["filename-hint"] = name.clone().into();
         options["filename-hint-source"] = serde_json::to_value(request.filename_source)?;
     }
-    if prefs.remember_save_location && !prefs.last_save_location.is_empty() {
-        let path = std::path::Path::new(&prefs.last_save_location);
-        if !std::fs::metadata(path).map_err(AppError::from)?.is_dir() {
-            return Err(AppError::InvalidInput(
-                "The remembered save location is not a directory".into(),
-            ));
-        }
-        options["dir"] = prefs.last_save_location.clone().into();
-    } else if prefs.file_category_enabled
+    if remembered_dir.is_none()
+        && prefs.file_category_enabled
         && !url::Url::parse(&request.url).is_ok_and(|url| url.scheme() == "magnet")
     {
         let name = request.filename.clone().unwrap_or_else(|| {
@@ -551,6 +576,91 @@ mod tests {
         );
         prefs.remember_save_location = true;
         std::fs::remove_dir(&remembered).unwrap();
-        assert!(options(&prefs, &request).is_err());
+        assert_eq!(
+            std::path::Path::new(options(&prefs, &request).unwrap()["dir"].as_str().unwrap()),
+            root.path()
+        );
+        assert!(!remembered.exists());
+    }
+
+    #[test]
+    fn a_remembered_path_replaced_by_a_file_falls_back_on_every_handoff() {
+        let root = tempfile::tempdir().unwrap();
+        let remembered = root.path().join("chosen");
+        std::fs::create_dir(&remembered).unwrap();
+        let prefs: Preferences = serde_json::from_value(json!({
+            "dir":root.path(), "rememberSaveLocation":true, "lastSaveLocation":remembered
+        }))
+        .unwrap();
+        std::fs::remove_dir(&remembered).unwrap();
+        std::fs::write(&remembered, "unrelated file").unwrap();
+
+        for url in [
+            "https://example.test/file.zip",
+            "https://example.test/another.pdf",
+            "magnet:?xt=urn:btih:0123456789012345678901234567890123456789",
+        ] {
+            let request: AddRequest = serde_json::from_value(json!({"url":url})).unwrap();
+            assert_eq!(
+                std::path::Path::new(options(&prefs, &request).unwrap()["dir"].as_str().unwrap()),
+                root.path()
+            );
+        }
+        assert_eq!(
+            std::fs::read_to_string(&remembered).unwrap(),
+            "unrelated file"
+        );
+    }
+
+    #[test]
+    fn submission_rechecks_a_deleted_remembered_directory_and_keeps_explicit_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let remembered = root.path().join("chosen");
+        std::fs::create_dir(&remembered).unwrap();
+        let mut prefs: Preferences = serde_json::from_value(json!({
+            "dir":root.path(), "rememberSaveLocation":true, "lastSaveLocation":remembered
+        }))
+        .unwrap();
+        let mut pending =
+            json!({"dir":remembered, "out":"file.zip", "header":"Cookie: session=current"});
+        apply_save_location(&prefs, &mut pending);
+        assert_eq!(pending["dir"], remembered.to_string_lossy().as_ref());
+
+        std::fs::remove_dir(&remembered).unwrap();
+        apply_save_location(&prefs, &mut pending);
+        assert_eq!(
+            pending,
+            json!({"dir":root.path(), "out":"file.zip", "header":"Cookie: session=current"})
+        );
+        assert!(!remembered.exists());
+
+        // An explicit new path is left for the engine to create, even if absent.
+        let explicit = json!({"dir":root.path().join("manual"), "out":"file.zip"});
+        let mut pending = explicit.clone();
+        apply_save_location(&prefs, &mut pending);
+        assert_eq!(pending, explicit);
+
+        prefs.remember_save_location = false;
+        let mut pending = json!({"dir":remembered});
+        apply_save_location(&prefs, &mut pending);
+        assert_eq!(pending["dir"], remembered.to_string_lossy().as_ref());
+    }
+
+    #[test]
+    fn an_empty_configured_directory_leaves_the_engine_default_in_effect() {
+        let root = tempfile::tempdir().unwrap();
+        let remembered = root.path().join("deleted");
+        let prefs: Preferences = serde_json::from_value(json!({
+            "rememberSaveLocation":true, "lastSaveLocation":remembered
+        }))
+        .unwrap();
+        let request: AddRequest =
+            serde_json::from_value(json!({"url":"https://example.test/file.zip"})).unwrap();
+        assert!(options(&prefs, &request).unwrap().get("dir").is_none());
+
+        let mut pending = json!({"dir":remembered, "out":"file.zip"});
+        apply_save_location(&prefs, &mut pending);
+        assert_eq!(pending, json!({"out":"file.zip"}));
+        assert!(!remembered.exists());
     }
 }

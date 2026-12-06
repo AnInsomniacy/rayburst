@@ -64,6 +64,11 @@ available URL, filename hint or torrent metadata, without a separate naming requ
 Completed files are never moved by the WebView, and native output paths remain
 authoritative. Rules without the current directory mode must be configured again.
 
+Remembered save locations bypass classification. If a remembered path no longer
+exists or cannot be inspected as a directory, browser handoffs and the add dialog
+use the configured download directory. Native submission checks remembered paths
+again after preparation and immediately before creating a task.
+
 The header rules follow [RFC 6266](https://www.rfc-editor.org/rfc/rfc6266.html).
 The existing aria2 header parser and libcurl handle protocol decoding. A bounded
 encoded-word adapter is confined to HTTP header values from nonconforming servers;

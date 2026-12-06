@@ -14,6 +14,7 @@ import { usePreferenceNumericValidation } from '@/composables/usePreferenceNumer
 import { useHttpAuthStore } from '@/stores/httpAuth'
 import { useFilenamePreview } from '@/composables/useFilenamePreview'
 import { useDownloadPreview } from '@/composables/useDownloadPreview'
+import { useSaveLocation } from '@/composables/useSaveLocation'
 import { knownBatchSize, useFreeSpace } from '@/composables/useFreeSpace'
 import { ADD_TASK_TYPE } from '@shared/constants'
 import { bytesToSize, detectResource } from '@shared/utils'
@@ -100,8 +101,9 @@ const dialog = useDialog()
 const { constraint, configFieldProps, areConfigFieldsValid } = usePreferenceNumericValidation()
 /** Tracks whether the user manually edited the download directory in this session. */
 const dirUserModified = ref(false)
-const rememberedDirectory = computed(() =>
-  preferenceStore.config.rememberSaveLocation ? preferenceStore.config.lastSaveLocation : '',
+const saveLocation = useSaveLocation(
+  () => preferenceStore.config,
+  () => props.show,
 )
 
 const activeTab = ref<BatchItemKind>(ADD_TASK_TYPE.URI)
@@ -160,7 +162,7 @@ const form = ref<AddTaskForm>({
   media: defaultMediaOptions(preferenceStore.config),
   uris: '',
   out: '',
-  dir: rememberedDirectory.value || preferenceStore.config.dir || '',
+  dir: saveLocation.directory.value || '',
   streamMaxConnections: preferenceStore.config.streamMaxConnections,
   userAgent: '',
   authorization: '',
@@ -194,7 +196,7 @@ const firstRegularUri = computed(
 function requestForm(): AddTaskForm {
   return {
     ...form.value,
-    dir: form.value.dir.trim() || rememberedDirectory.value || preferenceStore.config.dir,
+    dir: form.value.dir.trim() || saveLocation.directory.value || preferenceStore.config.dir,
     appProxy: preferenceStore.config.proxy,
     defaultUserAgent: preferenceStore.config.userAgent,
     userAgentProfiles: preferenceStore.config.userAgentProfiles,
@@ -322,7 +324,7 @@ const uriOptionsValid = computed(
     !form.value.uris.trim() ||
     (areConfigFieldsValid({ streamMaxConnections: form.value.streamMaxConnections }) && checksumValid.value),
 )
-const canSubmit = computed(() => uriOptionsValid.value && torrentItemsReady.value)
+const canSubmit = computed(() => !saveLocation.resolving.value && uriOptionsValid.value && torrentItemsReady.value)
 
 // Sync download settings with the latest preference every time the dialog
 // opens. AddTask is kept mounted (`:show` not `v-if`), so form values would
@@ -332,8 +334,8 @@ watch(
   (visible) => {
     if (visible) {
       form.value.media = defaultMediaOptions(preferenceStore.config)
-      if (rememberedDirectory.value) {
-        form.value.dir = rememberedDirectory.value
+      if (saveLocation.remembering.value) {
+        form.value.dir = saveLocation.directory.value
       } else if (preferenceStore.config.fileCategoryEnabled) {
         form.value.dir = ''
       } else {
@@ -348,6 +350,10 @@ watch(
     }
   },
 )
+
+watch(saveLocation.directory, (directory) => {
+  if (props.show && saveLocation.remembering.value && !dirUserModified.value) form.value.dir = directory
+})
 
 watch(
   () => preferenceStore.config.proxy,
@@ -372,7 +378,7 @@ watch(
 )
 
 /** Whether file classification is currently enabled in preferences. */
-const categoryEnabled = computed(() => preferenceStore.config.fileCategoryEnabled && !rememberedDirectory.value)
+const categoryEnabled = computed(() => preferenceStore.config.fileCategoryEnabled && !saveLocation.remembering.value)
 
 /** Dynamic label: switches between original 'Save to' and 'Custom Path' based on classification state. */
 const dirLabel = computed(() => (categoryEnabled.value ? t('task.task-custom-dir') : t('task.task-dir')))
@@ -471,7 +477,7 @@ const categoryMatchPreview = computed(() => {
 })
 
 const displayedDir = computed(() => {
-  if (dirUserModified.value || rememberedDirectory.value) return form.value.dir
+  if (dirUserModified.value || saveLocation.remembering.value) return form.value.dir
   return categoryMatchPreview.value?.directory ?? form.value.dir
 })
 
@@ -876,7 +882,7 @@ async function handleSubmit() {
     }
     const options = buildEngineOptions(effectiveForm)
     const fileCategory = {
-      enabled: preferenceStore.config.fileCategoryEnabled && !dirUserModified.value && !rememberedDirectory.value,
+      enabled: preferenceStore.config.fileCategoryEnabled && !dirUserModified.value && !saveLocation.remembering.value,
       categories: preferenceStore.config.fileCategories,
       nameOf: announcedName,
     }

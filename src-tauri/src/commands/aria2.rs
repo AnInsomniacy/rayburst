@@ -1258,6 +1258,22 @@ pub fn preview_site_rules(
 }
 
 #[tauri::command]
+pub async fn resolve_save_location(
+    configured_dir: String,
+    remembered_dir: Option<String>,
+) -> Result<String, AppError> {
+    tokio::task::spawn_blocking(move || {
+        crate::services::downloads::preferences::resolve_save_location(
+            &configured_dir,
+            remembered_dir.as_deref(),
+        )
+        .to_owned()
+    })
+    .await
+    .map_err(|error| AppError::Io(format!("Failed to resolve save location: {error}")))
+}
+
+#[tauri::command]
 pub fn resolve_file_category(
     candidates: Vec<crate::services::downloads::category::Candidate>,
     categories: Vec<crate::services::downloads::category::Category>,
