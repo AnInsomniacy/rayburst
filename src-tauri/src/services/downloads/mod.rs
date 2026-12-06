@@ -377,7 +377,6 @@ pub async fn submit(
     let engine = app.state::<TaskServiceState>().0.clone();
     let handoffs = app.state::<Handoffs>();
     let claim = request_id.map(|id| handoffs.claim(id)).transpose()?;
-    preferences::validate_save_location(app, &options)?;
     let prefs = preferences::load(app)?;
     if !prefs.bittorrent_enabled && input.is_bittorrent() {
         return Err(AppError::InvalidInput(
@@ -399,6 +398,7 @@ pub async fn submit(
         .and_then(serde_json::Value::as_str)
         .map(str::to_owned);
     let _mutation = engine.mutation.lock().await;
+    preferences::apply_save_location(&prefs, &mut options);
     let result = input.create(&engine, options).await;
     match &result {
         Ok(gid) => {

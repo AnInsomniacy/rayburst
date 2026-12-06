@@ -915,6 +915,7 @@ pub fn run() {
             commands::aria2_replace_uri,
             commands::tasks_find_duplicates,
             commands::tasks_set_detailed,
+            commands::resolve_save_location,
             commands::resolve_file_category,
             commands::validate_file_categories,
             commands::cancel_download_request,
