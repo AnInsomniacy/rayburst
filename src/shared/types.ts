@@ -505,6 +505,8 @@ export interface AppConfig {
   btPeerBlocklistSyncIntervalHours: number
   btPeerBlocklistCustomRules: string
   keepSharing: boolean
+  /** Stop sharing a finished P2P download at once (#606). */
+  stopSharingWhenDone: boolean
   keepWindowState: boolean
 
   mediaSelectBeforeDownload: boolean
@@ -655,6 +657,8 @@ export interface ExternalDownloadContext {
   traceId?: string
   /** Bytes to download, when the browser or the engine's check knows them. */
   size?: number
+  /** The engine is still checking this held download; it cannot be added yet. */
+  checking?: boolean
 }
 
 export interface ExternalDownloadInput extends ExternalDownloadContext {

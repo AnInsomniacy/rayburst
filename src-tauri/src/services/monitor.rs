@@ -848,6 +848,7 @@ impl Monitor {
                 return;
             }
             log::info!("power: lightweight fallback — executing shutdown");
+            crate::commands::power::consume_shutdown_request(&app);
             if let Err(e) = crate::commands::power::do_shutdown_internal() {
                 log::error!("power: shutdown failed: {e}");
             }

@@ -3,7 +3,7 @@
  * The add-task and floating windows load the same entry and mount only their
  * own content.
  */
-import { createApp, h } from 'vue'
+import { createApp, h, watch } from 'vue'
 import { createPinia } from 'pinia'
 import router from './router'
 import { i18n, loadLocale } from '@/composables/useLocale'
@@ -25,6 +25,7 @@ import { resolveUserVisibleDownloadDir, shouldPersistResolvedDownloadDir } from 
 import { getUpdateProxy } from '@/composables/useUpdateFlow'
 import { resolveAppProxyUrl } from '@shared/utils/proxy'
 import { checkSyncDue } from '@shared/utils/syncSchedule'
+import { registerHistoryMaintenance, requestHistoryMaintenance } from '@/composables/useHistoryMaintenance'
 import type { AppConfig, TauriUpdate } from '@shared/types'
 import App from './App.vue'
 import AppProviders from './AppProviders.vue'
@@ -440,10 +441,18 @@ if (isFloatWindow) {
             logger.debug('HistoryMaintenance', e)
           }
         }
+        registerHistoryMaintenance(runCleanup)
         // First scan 30s after startup — not urgent.
-        setTimeout(runCleanup, 30_000)
+        setTimeout(() => requestHistoryMaintenance(), 30_000)
         // Re-scan every 30 minutes for long-running sessions.
-        setInterval(runCleanup, 1_800_000)
+        setInterval(() => requestHistoryMaintenance(), 1_800_000)
+        // Turning the option on applies it at once.
+        watch(
+          () => !!preferenceStore.config?.autoDeleteStaleRecords,
+          (enabled) => {
+            if (enabled) requestHistoryMaintenance()
+          },
+        )
       })
       .catch((e) => logger.warn('HistoryDB', 'init failed: ' + e))
 

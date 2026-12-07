@@ -17,7 +17,7 @@ import {
   takeInputSubdir,
   type Aria2InputEntry,
 } from '@shared/utils/batchHelpers'
-import { buildOuts } from '@shared/utils/rename'
+import { buildOuts, hasNamePlaceholders } from '@shared/utils/rename'
 import { logger } from '@shared/logger'
 import type {
   Aria2EngineOptions,
@@ -354,7 +354,9 @@ export async function submitManualUris(
   // Submit every regular entry through one context-aware option path.
   if (regularUris.length > 0) {
     const canUseGlobalRename = regularEntries.every((entry) => entry.uris.length === 1 && !entry.hasInputOptions)
-    let globalOuts = canUseGlobalRename && regularUris.length > 1 && form.out ? buildOuts(regularUris, form.out) : []
+    const patterned = regularUris.length > 1 || hasNamePlaceholders(form.out)
+    let globalOuts =
+      canUseGlobalRename && patterned && form.out ? buildOuts(regularUris, form.out, fileCategory?.nameOf) : []
     if (canUseGlobalRename && regularUris.length > 1 && form.out && globalOuts.length === 0) {
       const dotIdx = form.out.lastIndexOf('.')
       const base = dotIdx > 0 ? form.out.substring(0, dotIdx) : form.out

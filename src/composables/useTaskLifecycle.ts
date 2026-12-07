@@ -33,7 +33,10 @@ export function parseHistoryMeta(record: HistoryRecord): HistoryMeta {
 export function extractHistoryFilePaths(record: HistoryRecord): string[] {
   const meta = parseHistoryMeta(record)
   if (meta.files && meta.files.length > 0) {
-    return meta.files.map((f) => f.path).filter(Boolean)
+    // Files left out of a torrent were never downloaded; their absence says
+    // nothing about the record (#860).
+    const selected = meta.files.filter((f) => f.selected !== 'false')
+    return (selected.length > 0 ? selected : meta.files).map((f) => f.path).filter(Boolean)
   }
   // Legacy fallback: single file path from dir + name
   if (record.dir && record.name) {

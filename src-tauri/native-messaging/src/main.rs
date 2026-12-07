@@ -5,6 +5,10 @@ use std::process::ExitCode;
 
 use rayburst_browser_launcher::{run_session, write_error_response};
 
+/// Tells Rayburst that the browser started it for a download, so it opens
+/// only the add dialog, not its main window (#776).
+const ACTIVATION_ARG: &str = "--browser-activation";
+
 fn activate() -> std::io::Result<()> {
     let launcher = std::env::current_exe()?;
     let directory = launcher.parent().ok_or_else(|| {
@@ -33,6 +37,8 @@ fn activate() -> std::io::Result<()> {
         let status = std::process::Command::new("/usr/bin/open")
             .arg("-a")
             .arg(bundle)
+            .arg("--args")
+            .arg(ACTIVATION_ARG)
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
@@ -51,6 +57,7 @@ fn activate() -> std::io::Result<()> {
         // AppImage registration places a persistent symlink beside the copied host.
         let application = directory.join("rayburst").canonicalize()?;
         std::process::Command::new(application)
+            .arg(ACTIVATION_ARG)
             .env_remove("EGL_PLATFORM")
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
@@ -79,6 +86,7 @@ fn activate_windows(application: &std::path::Path) -> std::io::Result<()> {
     // Rayburst must outlive that job and must not inherit the messaging pipes.
     let spawn = |flags| {
         Command::new(application)
+            .arg(ACTIVATION_ARG)
             .creation_flags(flags)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

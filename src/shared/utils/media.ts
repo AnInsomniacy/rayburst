@@ -161,8 +161,17 @@ export function canFinishMedia(task: Aria2Task): boolean {
     task.media?.live === 'true' &&
     task.media.state !== 'finalizing' &&
     Number(task.media.completedDuration) > 0 &&
-    ['active', 'paused'].includes(task.status)
+    // A failed recording keeps its segments and can still be saved (#874).
+    ['active', 'paused', 'error'].includes(task.status)
   )
+}
+
+/** The task's own outcome wins over the media phase it stopped in (#874). */
+export function mediaStatusLabel(task: Aria2Task): I18nKey | null {
+  if (!task.media) return null
+  if (task.status === 'error') return 'task.status-error'
+  if (task.status === 'complete') return 'task.status-complete'
+  return mediaStateLabel[task.media.state]
 }
 
 export const mediaStateLabel: Record<MediaState, I18nKey> = {

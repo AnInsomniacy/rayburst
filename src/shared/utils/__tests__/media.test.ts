@@ -8,6 +8,7 @@ import {
   mediaDuration,
   mediaOutputHint,
   canFinishMedia,
+  mediaStatusLabel,
 } from '../media'
 import { historyRecordToTask } from '@/composables/useTaskLifecycle'
 
@@ -45,6 +46,13 @@ describe('media presentation contracts', () => {
     expect(canFinishMedia(task({ live: 'true' }))).toBe(true)
     expect(canFinishMedia({ ...task({ live: 'true' }), status: 'paused' })).toBe(true)
     expect(canFinishMedia(task({ live: 'true', state: 'finalizing' }))).toBe(false)
+    // #874: a failed recording still publishes what it captured.
+    expect(canFinishMedia({ ...task({ live: 'true', state: 'paused' }), status: 'error' })).toBe(true)
+    expect(canFinishMedia({ ...task({ live: 'true' }), status: 'complete' })).toBe(false)
+  })
+  it('labels a failed task as failed whatever media phase it stopped in', () => {
+    expect(mediaStatusLabel({ ...task({ live: 'true', state: 'paused' }), status: 'error' })).toBe('task.status-error')
+    expect(mediaStatusLabel({ ...task({ state: 'recording' }), status: 'active' })).toBe('media.recording')
   })
   it('classifies known manifests by output container without rewriting ordinary files', () => {
     expect(mediaOutputHint('https://example.org/master.m3u8?token=abc', 'master.m3u8', 'auto', 'mkv')).toBe(

@@ -463,9 +463,16 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     // same explicit helper.
     // A silent autostart defers the restore to the first activation: on
     // Windows, restoring a maximized state shows the hidden window.
-    let silent_autostart = std::env::args()
+    let browser_activation =
+        services::deep_link::is_browser_activation(&std::env::args().collect::<Vec<_>>());
+    if browser_activation {
+        log::info!("setup: started by the browser for a download; the main window stays hidden");
+        services::external_input::start_silently(app.handle());
+    }
+    let silent_autostart = (std::env::args()
         .any(|a| a == "--autostart" || a.starts_with("--autostart="))
-        && read_pref_bool(app.handle(), "autoHideWindow", false);
+        && read_pref_bool(app.handle(), "autoHideWindow", false))
+        || browser_activation;
     if silent_autostart {
         DEFERRED_WINDOW_STATE.store(true, std::sync::atomic::Ordering::SeqCst);
     } else if let Some(w) = app.get_webview_window("main") {
@@ -771,6 +778,11 @@ pub fn run() {
                 log::info!("single-instance:autostart-skip argc={}", argv.len());
                 return;
             }
+            // The running app answers the browser's download itself.
+            if services::deep_link::is_browser_activation(&argv) {
+                log::info!("single-instance:browser-activation-skip");
+                return;
+            }
 
             tray::request_main_window(app, "single-instance-launch", true);
         }));
@@ -839,6 +851,7 @@ pub fn run() {
             commands::export_diagnostic_logs,
             commands::check_path_exists,
             commands::check_path_is_dir,
+            commands::file_checksum,
             commands::disk_free_space,
             commands::read_local_file,
             commands::list_dir_files,
@@ -918,6 +931,7 @@ pub fn run() {
             commands::resolve_file_category,
             commands::validate_file_categories,
             commands::cancel_download_request,
+            commands::download_request_states,
             commands::preview_site_rules,
             commands::aria2_add_torrent,
             commands::aria2_inspect_torrent,

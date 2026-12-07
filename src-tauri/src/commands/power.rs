@@ -51,9 +51,46 @@ impl ShutdownCancelState {
 ///
 /// These commands work without elevated privileges in a normal desktop session.
 #[tauri::command]
-pub async fn system_shutdown() -> Result<(), AppError> {
+pub async fn system_shutdown(app: AppHandle) -> Result<(), AppError> {
     log::info!("power: initiating system shutdown");
+    consume_shutdown_request(&app);
     do_shutdown_internal()
+}
+
+/// Shutting down after downloads applies to the downloads it was set for
+/// (#867): it turns itself off when it runs, so the next session's downloads
+/// do not shut the computer down again.
+pub(crate) fn consume_shutdown_request(app: &AppHandle) {
+    use tauri_plugin_store::StoreExt;
+    let result = app
+        .store("config.json")
+        .map_err(|error| error.to_string())
+        .and_then(|store| {
+            let mut preferences = store
+                .get("preferences")
+                .unwrap_or_else(|| serde_json::json!({}));
+            let fields = preferences
+                .as_object_mut()
+                .ok_or_else(|| "preferences are not an object".to_owned())?;
+            fields.insert("shutdownWhenComplete".into(), false.into());
+            store.set("preferences", preferences.clone());
+            store.save().map_err(|error| error.to_string())?;
+            Ok(preferences)
+        });
+    match result {
+        Ok(preferences) => {
+            let app = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Some(state) = app.try_state::<crate::services::config::RuntimeConfigState>()
+                {
+                    if let Err(error) = state.refresh_from_json(&preferences).await {
+                        log::warn!("power: runtime config refresh failed: {error}");
+                    }
+                }
+            });
+        }
+        Err(error) => log::warn!("power: could not turn off shutdown after downloads: {error}"),
+    }
 }
 
 /// Cancels the current auto-shutdown countdown.
@@ -119,17 +156,6 @@ mod tests {
     fn do_shutdown_internal_returns_result() {
         // Type-level assertion: do_shutdown_internal() -> Result<(), AppError>
         let _: fn() -> Result<(), AppError> = do_shutdown_internal;
-    }
-
-    /// system_shutdown is an async fn returning Result<(), AppError>.
-    /// We verify it compiles correctly as a tauri::command.
-    #[tokio::test]
-    #[allow(clippy::type_complexity)]
-    async fn system_shutdown_compiles_as_tauri_command() {
-        // Type assertion — doesn't execute the shutdown.
-        let _fn_ptr: fn() -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<(), AppError>> + Send>,
-        > = || Box::pin(system_shutdown());
     }
 
     /// Validates that a failed process spawn produces AppError::Io.

@@ -56,8 +56,28 @@ impl MediaService {
         )
     }
 
-    pub(super) async fn probe(self: Arc<Self>, record: Operation, source: Source) {
-        let result = self.run_probe(&record, &source).await;
+    pub(super) async fn probe(self: Arc<Self>, record: Operation, source: Source, network: Value) {
+        let started = std::time::Instant::now();
+        let proxied = network
+            .get("all-proxy")
+            .and_then(Value::as_str)
+            .is_some_and(|proxy| !proxy.is_empty());
+        let result = self.run_probe(&record, &source, network).await;
+        // Inspection otherwise leaves no trace in the exported logs (#868).
+        log::info!(
+            "media: inspection host={} kind={:?} result={} elapsed_ms={} proxy={}",
+            url::Url::parse(&source.url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_owned))
+                .unwrap_or_default(),
+            source.kind,
+            match &result {
+                Ok(_) => "ready".to_owned(),
+                Err(code) => format!("{code:?}"),
+            },
+            started.elapsed().as_millis(),
+            proxied
+        );
         let mut records = self.operations.lock().await;
         let Some(current) = records.get_mut(&record.id) else {
             return;
@@ -81,13 +101,22 @@ impl MediaService {
         *current = updated;
     }
 
-    async fn run_probe(&self, record: &Operation, source: &Source) -> Result<Presentation, Error> {
+    async fn run_probe(
+        &self,
+        record: &Operation,
+        source: &Source,
+        network: Value,
+    ) -> Result<Presentation, Error> {
         let mut options = json!({"gid":record.gid,"media":source.kind,"media-format":record.format,
             "media-pause-after-probe":"true","header":"","http-user":"","http-passwd":"","referer":source.page_referrer(),
             "auto-file-renaming":"true","load-cookies":"",
             "media-request-contexts": serde_json::to_string(&source.request_contexts.iter()
                 .map(|context| json!({"url":context.url,"headers":context.headers}))
                 .collect::<Vec<_>>()).map_err(|_| Error::UnsupportedSource)?});
+        // The proxy and site rules a download of the stream would get.
+        if let (Some(options), Value::Object(network)) = (options.as_object_mut(), network) {
+            options.extend(network);
+        }
         options["media-input"] = serde_json::to_string(&source.input)
             .map_err(|_| Error::UnsupportedSource)?
             .into();

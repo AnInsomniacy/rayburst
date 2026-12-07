@@ -5,6 +5,7 @@ mod handoff;
 mod native;
 pub(crate) mod preferences;
 mod unreachable;
+mod verified;
 
 use crate::aria2::types::Aria2Probe;
 use crate::{
@@ -75,58 +76,26 @@ pub async fn dispatch(app: &AppHandle, mut request: AddRequest) -> Result<AddRes
         .size
         .and_then(|size| u64::try_from(size).ok())
         .filter(|size| *size > 0);
-    if request.verify
+    let checks = request.verify
         && parsed
             .as_ref()
-            .is_some_and(|url| matches!(url.scheme(), "http" | "https"))
-    {
-        let engine = app.state::<TaskServiceState>().0.clone();
-        let mut checked = check(&engine, &request.url, options.clone(), &request).await?;
-        // A link the engine cannot fetch itself, such as one behind a CDN
-        // challenge the browser got through (rayburst-connect#104) or one
-        // that refuses a second request (#790), is fetched from the address
-        // the browser's download landed on.
-        if let (Err(_), Some(landed)) = (&checked, landed(&request)) {
-            let landed = landed.to_owned();
-            let options = for_landed(&request.url, &landed, options.clone());
-            if let Ok(probe) = check(&engine, &landed, options, &request).await? {
-                log::info!(
-                    "downloads: the engine takes the download from where the browser landed"
-                );
-                request.url = landed;
-                checked = Ok(probe);
-            }
-        }
-        let probe = match checked {
-            Ok(probe) => probe,
-            Err(reason) => {
-                log::info!("downloads: browser keeps the download ({reason:?})");
-                if reason == FallbackReason::Unreachable {
-                    unreachable::tell(app, &request.url, preferences::proxy_on(&prefs));
-                }
-                return Ok(AddResponse::fallback(reason));
-            }
-        };
-        size = probe
-            .total_length
-            .as_deref()
-            .and_then(|length| length.parse().ok())
-            .filter(|size| *size > 0)
-            .or(size);
-        log::info!(
-            "downloads: engine verified the download: status={} size={:?} resumable={} redirected={}",
-            probe.status,
-            probe.total_length,
-            probe.resumable,
-            probe.final_url != request.url
-        );
-    }
+            .is_some_and(|url| matches!(url.scheme(), "http" | "https"));
     // Torrent files need native metainfo inspection and a file-selection dialog.
-    if prefs.extension_download_behavior == preferences::ExtensionDownloadBehavior::Confirm
+    let dialog = prefs.extension_download_behavior
+        == preferences::ExtensionDownloadBehavior::Confirm
         || parsed
             .as_ref()
-            .is_some_and(|url| url.path().to_ascii_lowercase().ends_with(".torrent"))
-    {
+            .is_some_and(|url| url.path().to_ascii_lowercase().ends_with(".torrent"));
+    if checks && dialog {
+        return confirm_while_checking(app, request, options, &prefs, size).await;
+    }
+    if checks {
+        match verify(app, &mut request, &mut options, &prefs).await? {
+            Ok(verified) => size = verified.or(size),
+            Err(reason) => return Ok(AddResponse::fallback(reason)),
+        }
+    }
+    if dialog {
         return confirm(app, &request, size).await;
     }
     let gid = submit(
@@ -145,6 +114,119 @@ pub async fn dispatch(app: &AppHandle, mut request: AddRequest) -> Result<AddRes
         );
     }
     Ok(AddResponse::added(gid))
+}
+
+/// Checks that the engine receives the file the browser is downloading and
+/// gives its size, or why the browser keeps the download. A link the engine
+/// cannot fetch itself, such as one behind a CDN challenge the browser got
+/// through (rayburst-connect#104) or one that refuses a second request
+/// (#790), is fetched from the address the browser's download landed on;
+/// `request` and `options` then name that address.
+async fn verify(
+    app: &AppHandle,
+    request: &mut AddRequest,
+    options: &mut serde_json::Value,
+    prefs: &preferences::Preferences,
+) -> Result<Result<Option<u64>, FallbackReason>, AppError> {
+    let engine = app.state::<TaskServiceState>().0.clone();
+    let mut checked = check(&engine, &request.url, options.clone(), request).await?;
+    if let (Err(_), Some(landed)) = (&checked, landed(request)) {
+        let landed = landed.to_owned();
+        let landed_options = for_landed(&request.url, &landed, options.clone());
+        if let Ok(probe) = check(&engine, &landed, landed_options.clone(), request).await? {
+            log::info!("downloads: the engine takes the download from where the browser landed");
+            request.url = landed;
+            *options = landed_options;
+            checked = Ok(probe);
+        }
+    }
+    let probe = match checked {
+        Ok(probe) => probe,
+        Err(reason) => {
+            log::info!("downloads: browser keeps the download ({reason:?})");
+            if reason == FallbackReason::Unreachable {
+                unreachable::tell(app, &request.url, preferences::proxy_on(prefs));
+            }
+            return Ok(Err(reason));
+        }
+    };
+    verified::remember(&request.url, &probe, previewed_size(&probe));
+    log::info!(
+        "downloads: engine verified the download: status={} size={:?} resumable={} redirected={}",
+        probe.status,
+        probe.total_length,
+        probe.resumable,
+        probe.final_url != request.url
+    );
+    Ok(Ok(probe
+        .total_length
+        .as_deref()
+        .and_then(|length| length.parse().ok())
+        .filter(|size| *size > 0)))
+}
+
+/// Shows the add dialog at once and checks the download meanwhile (#863).
+/// The item can be added once the check passes and leaves the dialog for the
+/// browser when it fails; the browser holds its download until then.
+async fn confirm_while_checking(
+    app: &AppHandle,
+    mut request: AddRequest,
+    mut options: serde_json::Value,
+    prefs: &preferences::Preferences,
+    size: Option<u64>,
+) -> Result<AddResponse, AppError> {
+    let handoffs = app.state::<Handoffs>();
+    let emitter = app.clone();
+    let checked = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let passed = checked.clone();
+    let mut pending = handoffs.open(Box::new(move |id| {
+        // Before the check passed, the engine could not take the download.
+        let reason = if passed.load(std::sync::atomic::Ordering::Acquire) {
+            "unconfirmed"
+        } else {
+            "check-failed"
+        };
+        let _ = emitter.emit(
+            handoff::EXPIRED_EVENT,
+            serde_json::json!({ "id": id, "reason": reason }),
+        );
+    }));
+    let shown = request.url.clone();
+    show_confirmation(app, &request, Some(pending.id()), size, true);
+    // Returning drops `pending`, which takes the item out of the dialog.
+    let size = match verify(app, &mut request, &mut options, prefs).await? {
+        Ok(verified) => verified.or(size),
+        Err(reason) => return Ok(AddResponse::fallback(reason)),
+    };
+    if let Some(answer) = pending.answered() {
+        return Ok(match answer {
+            handoff::Outcome::Added(gid) => AddResponse::added(gid),
+            handoff::Outcome::Cancelled => AddResponse::cancelled(),
+        });
+    }
+    checked.store(true, std::sync::atomic::Ordering::Release);
+    let early = request.ack == Ack::Early;
+    let verified = serde_json::json!({
+        "id": pending.id(),
+        "url": shown,
+        "verifiedUrl": request.url,
+        "size": size,
+        // An early answer hands the download over now; the dialog then
+        // adds it like any other link.
+        "held": !early,
+    });
+    // Kept first: a dialog still loading asks for it once it listens.
+    handoffs.record_verified(pending.id(), verified.clone());
+    let _ = app.emit(handoff::VERIFIED_EVENT, verified);
+    if early {
+        pending.release();
+        return Ok(AddResponse::accepted());
+    }
+    Ok(match pending.wait(CONFIRMATION_TIMEOUT).await {
+        Some(handoff::Outcome::Added(gid)) => AddResponse::added(gid),
+        Some(handoff::Outcome::Cancelled) => AddResponse::cancelled(),
+        None => AddResponse::fallback(FallbackReason::Unconfirmed),
+    })
 }
 
 fn page(mime: &str) -> bool {
@@ -302,7 +384,7 @@ async fn confirm(
     size: Option<u64>,
 ) -> Result<AddResponse, AppError> {
     if request.ack == Ack::Early {
-        show_confirmation(app, request, None, size);
+        show_confirmation(app, request, None, size, false);
         return Ok(AddResponse::accepted());
     }
     let handoffs = app.state::<Handoffs>();
@@ -310,7 +392,7 @@ async fn confirm(
     let pending = handoffs.open(Box::new(move |id| {
         let _ = emitter.emit(handoff::EXPIRED_EVENT, serde_json::json!({ "id": id }));
     }));
-    show_confirmation(app, request, Some(pending.id()), size);
+    show_confirmation(app, request, Some(pending.id()), size, false);
     Ok(match pending.wait(CONFIRMATION_TIMEOUT).await {
         Some(handoff::Outcome::Added(gid)) => AddResponse::added(gid),
         Some(handoff::Outcome::Cancelled) => AddResponse::cancelled(),
@@ -370,21 +452,22 @@ impl TaskInput {
 /// confirms; it answers that download once the task exists.
 pub async fn submit(
     app: &AppHandle,
-    input: TaskInput,
+    mut input: TaskInput,
     mut options: serde_json::Value,
     request_id: Option<&str>,
 ) -> Result<String, AppError> {
     let engine = app.state::<TaskServiceState>().0.clone();
     let handoffs = app.state::<Handoffs>();
     let claim = request_id.map(|id| handoffs.claim(id)).transpose()?;
-    preferences::validate_save_location(app, &options)?;
+    preferences::validate_save_location(app, &mut options)?;
     let prefs = preferences::load(app)?;
     if !prefs.bittorrent_enabled && input.is_bittorrent() {
         return Err(AppError::InvalidInput(
             "BitTorrent is turned off in preferences".into(),
         ));
     }
-    if let TaskInput::Uris(uris) = &input {
+    if let TaskInput::Uris(uris) = &mut input {
+        verified::apply(uris, &mut options);
         preferences::apply_system_proxy(&prefs, uris, &mut options);
         preferences::apply_site_rules(&prefs, uris, &mut options);
     }
@@ -424,7 +507,13 @@ pub async fn submit(
 
 /// Shows the download in the add dialog; `id` holds it for the browser
 /// until the dialog decides.
-fn show_confirmation(app: &AppHandle, request: &AddRequest, id: Option<&str>, size: Option<u64>) {
+fn show_confirmation(
+    app: &AppHandle,
+    request: &AddRequest,
+    id: Option<&str>,
+    size: Option<u64>,
+    checking: bool,
+) {
     let input = crate::services::external_input::ExternalDownloadInput {
         request_id: id.map(str::to_owned),
         filename_source: Some(request.filename_source),
@@ -437,6 +526,7 @@ fn show_confirmation(app: &AppHandle, request: &AddRequest, id: Option<&str>, si
         request_headers: request.request_headers.clone(),
         source: Some("http-api".into()),
         size,
+        checking,
     };
     crate::services::external_input::route_external_inputs(app, vec![input], "http-api", false);
 }
@@ -444,6 +534,11 @@ fn show_confirmation(app: &AppHandle, request: &AddRequest, id: Option<&str>, si
 /// The user declined a browser download in the add dialog.
 pub fn cancel(app: &AppHandle, id: &str) {
     app.state::<Handoffs>().cancel(id);
+}
+
+/// Where held downloads the add dialog shows as being checked stand.
+pub fn handoff_states(app: &AppHandle, ids: &[String]) -> Vec<serde_json::Value> {
+    app.state::<Handoffs>().states(ids)
 }
 
 #[cfg(test)]

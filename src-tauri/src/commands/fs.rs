@@ -259,6 +259,63 @@ pub fn check_path_exists(path: String) -> bool {
     result
 }
 
+/// Digest algorithms offered for a downloaded file (#866). SHA-256 is the
+/// default; MD5 and SHA-1 only match the checksums older sites publish.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum ChecksumAlgorithm {
+    Sha256,
+    Sha512,
+    Sha1,
+    Md5,
+}
+
+/// The lowercase hexadecimal digest of a local file, read in the background.
+#[tauri::command]
+pub async fn file_checksum(path: String, algorithm: ChecksumAlgorithm) -> Result<String, AppError> {
+    tauri::async_runtime::spawn_blocking(move || digest_file(Path::new(&path), algorithm))
+        .await
+        .map_err(|error| AppError::Io(error.to_string()))?
+}
+
+fn digest_file(path: &Path, algorithm: ChecksumAlgorithm) -> Result<String, AppError> {
+    use sha2::Digest;
+    fn run<D: Digest>(path: &Path) -> Result<String, AppError> {
+        use std::io::Read;
+        let mut file =
+            std::fs::File::open(path).map_err(|error| AppError::Io(error.to_string()))?;
+        let mut digest = D::new();
+        let mut buffer = vec![0u8; 1 << 20];
+        loop {
+            let read = file
+                .read(&mut buffer)
+                .map_err(|error| AppError::Io(error.to_string()))?;
+            if read == 0 {
+                break;
+            }
+            digest.update(&buffer[..read]);
+        }
+        Ok(digest
+            .finalize()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect())
+    }
+    let started = std::time::Instant::now();
+    let result = match algorithm {
+        ChecksumAlgorithm::Sha256 => run::<sha2::Sha256>(path),
+        ChecksumAlgorithm::Sha512 => run::<sha2::Sha512>(path),
+        ChecksumAlgorithm::Sha1 => run::<sha1::Sha1>(path),
+        ChecksumAlgorithm::Md5 => run::<md5::Md5>(path),
+    };
+    log::info!(
+        "checksum: algorithm={algorithm:?} ok={} elapsed_ms={}",
+        result.is_ok(),
+        started.elapsed().as_millis()
+    );
+    result
+}
+
 /// Returns `true` when the given path exists **and** is a directory.
 ///
 /// Counterpart to [`check_path_exists`] — used by the frontend to decide
@@ -590,6 +647,33 @@ pub fn delete_path(path: String, mode: FileDeletionMode) -> Result<bool, AppErro
     }
 
     Ok(true)
+}
+
+#[cfg(test)]
+mod checksum_tests {
+    use super::*;
+
+    #[test]
+    fn digests_match_published_test_vectors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("abc.txt");
+        std::fs::write(&path, b"abc").unwrap();
+        let digest = |algorithm| digest_file(&path, algorithm).unwrap();
+        assert_eq!(
+            digest(ChecksumAlgorithm::Sha256),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        assert_eq!(
+            digest(ChecksumAlgorithm::Sha1),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
+        assert_eq!(
+            digest(ChecksumAlgorithm::Md5),
+            "900150983cd24fb0d6963f7d28e17f72"
+        );
+        assert!(digest(ChecksumAlgorithm::Sha512).starts_with("ddaf35a193617aba"));
+        assert!(digest_file(&dir.path().join("missing"), ChecksumAlgorithm::Sha256).is_err());
+    }
 }
 
 #[cfg(test)]

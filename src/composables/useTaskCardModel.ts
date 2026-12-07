@@ -1,7 +1,7 @@
 /** @fileoverview Shared task-card display model for full and compact task rows. */
 import { computed, type ComputedRef } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { mediaPercent, mediaDuration, mediaStateLabel } from '@shared/utils/media'
+import { mediaPercent, mediaDuration, mediaStateLabel, mediaStatusLabel } from '@shared/utils/media'
 import { TASK_STATUS } from '@shared/constants'
 import {
   bytesToSize,
@@ -63,8 +63,8 @@ export function useTaskCardModel(task: ComputedRef<Aria2Task>): TaskCardModel {
     if (task.value.media) {
       const media = task.value.media
       return {
-        key: media.state,
-        label: t(mediaStateLabel[media.state]),
+        key: task.value.status === 'error' ? 'error' : media.state,
+        label: t(mediaStatusLabel(task.value) ?? mediaStateLabel[media.state]),
         tone: task.value.status === 'error' ? 'error' : task.value.status === 'complete' ? 'success' : 'waiting',
       }
     }

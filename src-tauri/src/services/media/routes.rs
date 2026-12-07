@@ -110,6 +110,8 @@ async fn create(
     let Json(request) = body.map_err(|_| Error::UnsupportedSource)?;
     let service = service(&ctx.app).await?;
     service.capabilities().await?;
+    let network =
+        crate::services::downloads::preferences::network_options(&ctx.app, &request.source.url);
     let config = ctx
         .app
         .state::<crate::services::config::RuntimeConfigState>()
@@ -120,6 +122,7 @@ async fn create(
             .create(
                 request,
                 super::contracts::Format::parse(&config.media_default_format)?,
+                network,
             )
             .await?,
     )

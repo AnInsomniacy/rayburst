@@ -1233,6 +1233,12 @@ pub fn cancel_download_request(app: AppHandle, id: String) {
     crate::services::downloads::cancel(&app, &id);
 }
 
+/// Where held browser downloads the add dialog shows as being checked stand.
+#[tauri::command]
+pub fn download_request_states(app: AppHandle, ids: Vec<String>) -> Vec<serde_json::Value> {
+    crate::services::downloads::handoff_states(&app, &ids)
+}
+
 /// The connection cap a site rule sets for these URIs, with its host pattern.
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]

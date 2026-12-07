@@ -7,12 +7,14 @@ use crate::error::AppError;
 use std::{
     collections::HashMap,
     sync::{Mutex, MutexGuard, PoisonError},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::sync::oneshot;
 
 /// Tells the add dialog that a held download went back to the browser.
 pub const EXPIRED_EVENT: &str = "downloads:handoff-expired";
+/// Tells the add dialog that the engine's check of a held download passed.
+pub const VERIFIED_EVENT: &str = "downloads:handoff-verified";
 
 /// Called with the request ID when a held download leaves the dialog.
 pub(super) type OnWithdraw = Box<dyn Fn(&str) + Send + Sync>;
@@ -34,12 +36,48 @@ enum Withdrawal {
     Answered,
 }
 
+/// How long a passed check is kept for a dialog that asks after the event.
+const VERIFIED_KEEP: Duration = Duration::from_secs(15 * 60);
+
 #[derive(Default)]
-pub struct Handoffs(Mutex<HashMap<String, Entry>>);
+pub struct Handoffs {
+    entries: Mutex<HashMap<String, Entry>>,
+    /// Passed checks, for a dialog that was not listening when they passed.
+    verified: Mutex<HashMap<String, (Instant, serde_json::Value)>>,
+}
 
 impl Handoffs {
     fn entries(&self) -> MutexGuard<'_, HashMap<String, Entry>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn verified(&self) -> MutexGuard<'_, HashMap<String, (Instant, serde_json::Value)>> {
+        self.verified.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Keeps a passed check, which is also sent as [`VERIFIED_EVENT`].
+    pub(super) fn record_verified(&self, id: &str, payload: serde_json::Value) {
+        let mut verified = self.verified();
+        verified.retain(|_, (at, _)| at.elapsed() < VERIFIED_KEEP);
+        verified.insert(id.to_owned(), (Instant::now(), payload));
+    }
+
+    /// Where held downloads the dialog shows as being checked stand: an
+    /// event may have been sent before the dialog listened for it.
+    pub fn states(&self, ids: &[String]) -> Vec<serde_json::Value> {
+        let verified = self.verified();
+        let entries = self.entries();
+        ids.iter()
+            .map(|id| match verified.get(id) {
+                Some((_, payload)) => {
+                    serde_json::json!({ "id": id, "state": "verified", "verified": payload })
+                }
+                None if entries.contains_key(id) => {
+                    serde_json::json!({ "id": id, "state": "checking" })
+                }
+                None => serde_json::json!({ "id": id, "state": "gone" }),
+            })
+            .collect()
     }
 
     pub(super) fn open(&self, on_withdraw: OnWithdraw) -> Pending<'_> {
@@ -138,6 +176,17 @@ pub(super) struct Pending<'a> {
 impl Pending<'_> {
     pub(super) fn id(&self) -> &str {
         &self.id
+    }
+
+    /// The dialog's answer, if it already gave one.
+    pub(super) fn answered(&mut self) -> Option<Outcome> {
+        self.answer.try_recv().ok()
+    }
+
+    /// Hands the download to the dialog for good: the browser lets it go, so
+    /// nothing is withdrawn or answered later.
+    pub(super) fn release(self) {
+        self.handoffs.entries().remove(&self.id);
     }
 
     /// The dialog's answer, or `None` when it did not answer in time.

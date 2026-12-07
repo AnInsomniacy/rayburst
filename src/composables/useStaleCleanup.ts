@@ -94,7 +94,12 @@ export async function runHistoryMaintenance(options: HistoryMaintenanceOptions):
         dir: record.dir ?? '',
         filePaths: options.extractFilePaths(record),
       })),
-      options.removeStaleRecords,
+      // The engine still lists downloads finished in this session; without
+      // dropping its result the record returns with the next refresh (#860).
+      async (gids) => {
+        await options.removeStaleRecords(gids)
+        await Promise.allSettled(gids.map((gid) => options.removeTaskRecord({ gid })))
+      },
     )
   }
 

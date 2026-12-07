@@ -42,7 +42,13 @@ until the engine emits ordinary task completion. The toolbar can request this
 operation for all recordings in the current task list. Pause retains recovery
 data; deletion discards it. These operations are not interchangeable.
 
-Failed media uses the native `retryMedia` transaction, preserving its GID and
+A recording that failed, typically because the source ended or went away, can
+still be finished and saved: the engine publishes what it captured without
+contacting the source again. A live source that stops updating, or sends no new
+segment for five minutes, ends the recording the same way and the task completes
+with what was captured; it fails only when nothing was recorded.
+
+Failed media, live or not, uses the native `retryMedia` transaction, preserving its GID and
 recovery data. The shared content dialog also allows changing media options before a
 retry. Changing selection or container may invalidate prior fragments according
 to the engine's identity rules. Already expired live segments cannot be recovered.
@@ -118,7 +124,9 @@ each HTTP hop. Signed source URLs remain unchanged. Browser operations clear
 ambient source credentials and use the supplied contexts. History stores only
 an explicit allowlist of non-sensitive media options.
 
-An inspection uses `media-pause-after-probe=true`, retains its GID through selection,
+An inspection uses the same system proxy and site rules as the download it
+prepares, and logs its host, kind, result and duration. It uses
+`media-pause-after-probe=true`, retains its GID through selection,
 and stays outside download lists, history, notifications and bulk resume/pause.
 Confirmation validates native track IDs and starts that GID without another desktop
 selection dialog. Native container/codec validation remains authoritative.

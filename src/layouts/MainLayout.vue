@@ -12,11 +12,12 @@ import { listen } from '@tauri-apps/api/event'
 import { logger } from '@shared/logger'
 import { isMetadataTask } from '@/composables/useTaskLifecycle'
 import { resolveTaskFilePath, requestFileRecheck } from '@/composables/useTaskPaths'
+import { requestHistoryMaintenance } from '@/composables/useHistoryMaintenance'
 import { handleTaskComplete, handleP2pDownloadComplete, handleTaskError } from '@/composables/useTaskNotifyHandlers'
 import { shouldDeleteTorrent, trashTorrentFile } from '@/composables/useDownloadCleanup'
 import { getTaskName, resolveOpenTarget, checkTaskIsSharing, getTaskSharingKind } from '@shared/utils'
 import type { TaskSharingKind } from '@shared/utils/task'
-import type { Aria2Task, FloatWindowMode, TaskSnapshot } from '@shared/types'
+import type { Aria2Task, FloatWindowMode, TaskSnapshot, TauriUpdate } from '@shared/types'
 import { describeTaskError } from '@shared/aria2ErrorCodes'
 import { FLOAT_WINDOW_MODE_LABELS } from '@shared/constants'
 import { useHistoryStore } from '@/stores/history'
@@ -300,11 +301,33 @@ async function onMaximizeToggled() {
   }, 300)
 }
 
+// An update found while the add dialog is open waits for it to close: the
+// prompt must not interrupt adding a download, and restarting for the update
+// would drop a browser download the dialog holds (#863, #306).
+const UPDATE_PROMPT_RETRY_MS = 5_000
+async function addDialogOpen(): Promise<boolean> {
+  try {
+    const { Window } = await import('@tauri-apps/api/window')
+    const addWindow = await Window.getByLabel('add')
+    return !!addWindow && (await addWindow.isVisible())
+  } catch (e) {
+    logger.debug('MainLayout.addDialogOpen', e)
+    return false
+  }
+}
+async function presentUpdate(update: TauriUpdate) {
+  if (await addDialogOpen()) {
+    setTimeout(() => void presentUpdate(update), UPDATE_PROMPT_RETRY_MS)
+    return
+  }
+  await nextTick()
+  updateDialogRef.value?.present(update)
+}
 watch(
   () => appStore.pendingUpdate,
   (update) => {
     if (update) {
-      nextTick(() => updateDialogRef.value?.present(update))
+      void presentUpdate(update)
       appStore.pendingUpdate = null
     }
   },
@@ -402,6 +425,8 @@ function startShutdownCountdown() {
     shutdownCountdown.value--
     if (shutdownCountdown.value <= 0) {
       dismissCountdown()
+      // It applies to this batch only (#867); the native command saves the same.
+      preferenceStore.config.shutdownWhenComplete = false
       try {
         const { invoke } = await import('@tauri-apps/api/core')
         await invoke('system_shutdown')
@@ -647,6 +672,7 @@ onMounted(async () => {
     if (focused) {
       requestFileRecheck()
       void taskStore.fetchList()
+      if (preferenceStore.config.autoDeleteStaleRecords) void requestHistoryMaintenance()
     }
   })
 
