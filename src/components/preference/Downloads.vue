@@ -501,6 +501,7 @@ onMounted(async () => {
             <NRadioButton value="stop-by-condition">
               {{ t('preferences.sharing-mode-stop-by-condition') }}
             </NRadioButton>
+            <NRadioButton value="stop-when-done">{{ t('preferences.sharing-mode-stop-when-done') }}</NRadioButton>
             <NRadioButton value="manual-stop">{{ t('preferences.sharing-mode-manual-stop') }}</NRadioButton>
           </NRadioGroup>
         </NFormItem>
@@ -526,6 +527,11 @@ onMounted(async () => {
             />
           </NFormItem>
         </NCollapseTransition>
+        <NCollapseTransition :show="form.sharingMode === 'stop-when-done'" class="collapse-indent">
+          <NFormItem label=" ">
+            <NText depth="3">{{ t('preferences.sharing-mode-stop-when-done-tips') }}</NText>
+          </NFormItem>
+        </NCollapseTransition>
         <NCollapseTransition :show="form.sharingMode === 'manual-stop'" class="collapse-indent">
           <NFormItem label=" ">
             <NText depth="3">{{ t('preferences.sharing-mode-manual-stop-tips') }}</NText>
@@ -533,7 +539,13 @@ onMounted(async () => {
         </NCollapseTransition>
         <!-- Automation -->
         <NDivider title-placement="left">{{ t('preferences.automation-section') }}</NDivider>
-        <NFormItem :label="t('preferences.shutdown-when-complete')">
+        <NFormItem>
+          <template #label>
+            <PreferenceHintLabel
+              :label="t('preferences.shutdown-when-complete')"
+              :hint="t('preferences.shutdown-when-complete-tips')"
+            />
+          </template>
           <NSwitch v-model:value="form.shutdownWhenComplete" />
         </NFormItem>
         <NFormItem :label="t('preferences.keep-awake')">

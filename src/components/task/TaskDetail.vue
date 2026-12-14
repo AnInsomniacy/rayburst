@@ -60,7 +60,7 @@ import { getAddedAt } from '@/composables/useTaskOrder'
 import type { Aria2Task, Aria2File, UserAgentProfile } from '@shared/types'
 import UserAgentPopover from '@/components/common/UserAgentPopover.vue'
 import { renderDetailCopyableText } from './detail/TaskDetailShared'
-import { mediaStateLabel, canSelectMedia } from '@shared/utils/media'
+import { mediaStateLabel, mediaStatusLabel, canSelectMedia } from '@shared/utils/media'
 import { useTaskSelectionStore } from '@/stores/taskSelection'
 import TaskDetailActivity from './detail/TaskDetailActivity.vue'
 import TaskDetailFiles from './detail/TaskDetailFiles.vue'
@@ -69,6 +69,7 @@ import TaskDetailSources from './detail/TaskDetailSources.vue'
 import TaskDetailTrackers from './detail/TaskDetailTrackers.vue'
 import RenameCompletedFile from './detail/RenameCompletedFile.vue'
 import MoveDownload from './detail/MoveDownload.vue'
+import FileChecksum from './detail/FileChecksum.vue'
 import { forceBtRecheck } from '@/api/aria2'
 import { getErrorMessage } from '@shared/utils/errorMessage'
 import { formatSharingDuration, getBtLifecycleState } from '@/composables/useBtLifecycle'
@@ -239,6 +240,8 @@ function switchTab(key: string) {
 
 const isBT = computed(() => (props.task ? checkTaskIsBT(props.task) : false))
 const isED2K = computed(() => !!props.task?.ed2k)
+// A finished single file can be checked against a published digest (#866).
+const canChecksum = computed(() => props.task?.status === 'complete' && props.task.files?.length === 1)
 const detailKind = computed(() => buildTaskDetailKind(props.task))
 const isURI = computed(() => detailKind.value === 'uri')
 const uriSummary = computed(() => buildUriDetailSummary(props.task))
@@ -294,7 +297,7 @@ const taskStatusKey = computed(() =>
               : props.task?.status,
 )
 const taskStatus = computed(() => {
-  if (props.task?.media) return t(mediaStateLabel[props.task.media.state])
+  if (props.task?.media) return t(mediaStatusLabel(props.task) ?? mediaStateLabel[props.task.media.state])
   const key = taskStatusKey.value
   const labelKey = getTaskDetailStatusLabelKey(key)
   const translated = t(labelKey)
@@ -453,6 +456,9 @@ async function onFileRenamed() {
                 <NDescriptionsItem v-if="task.dir" :label="t('task.task-dir') || 'Directory'">
                   <CopyableValue :value="task.dir" :label="copyLabel(t('task.task-dir'), 'Directory')" />
                   <MoveDownload :task="task" @moved="taskStore.fetchList()" />
+                </NDescriptionsItem>
+                <NDescriptionsItem v-if="canChecksum" :label="t('task.checksum') || 'Checksum'">
+                  <FileChecksum :task="task" />
                 </NDescriptionsItem>
                 <NDescriptionsItem :label="t('task.task-status') || 'Status'">
                   <div class="detail-status-value">

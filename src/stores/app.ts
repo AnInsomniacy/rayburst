@@ -297,6 +297,7 @@ export const useAppStore = defineStore('app', () => {
       filenameSource: input.filenameSource,
       requestId: input.requestId,
       size: input.size,
+      checking: input.checking,
     }
   }
 

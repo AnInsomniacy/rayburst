@@ -120,6 +120,23 @@ pub(super) fn apply_system_proxy(prefs: &Preferences, uris: &[String], options: 
     }
 }
 
+/// The proxy and site rule options a download of `uri` gets, for engine
+/// requests made outside task submission, such as media inspection (#868).
+pub(crate) fn network_options(app: &AppHandle, uri: &str) -> Value {
+    let mut options = json!({});
+    match load(app) {
+        Ok(prefs) => {
+            let uris = [uri.to_owned()];
+            apply_system_proxy(&prefs, &uris, &mut options);
+            apply_site_rules(&prefs, &uris, &mut options);
+        }
+        Err(error) => {
+            log::warn!("downloads: preferences unavailable for a network request: {error}")
+        }
+    }
+    options
+}
+
 pub(crate) fn load(app: &AppHandle) -> Result<Preferences, AppError> {
     let value = app
         .store("config.json")
@@ -129,20 +146,35 @@ pub(crate) fn load(app: &AppHandle) -> Result<Preferences, AppError> {
     Ok(serde_json::from_value(value)?)
 }
 
-pub(super) fn validate_save_location(app: &AppHandle, options: &Value) -> Result<(), AppError> {
+/// A remembered folder that was deleted, renamed or unmounted is not recreated
+/// by a download that merely inherited it; the download goes to the default
+/// folder instead (#872).
+pub(super) fn validate_save_location(app: &AppHandle, options: &mut Value) -> Result<(), AppError> {
     let prefs = load(app)?;
     if prefs.remember_save_location
         && !prefs.last_save_location.is_empty()
         && options["dir"].as_str() == Some(&prefs.last_save_location)
-        && !std::fs::metadata(&prefs.last_save_location)
-            .map_err(AppError::from)?
-            .is_dir()
+        && !remembered_folder_exists(&prefs)
     {
-        return Err(AppError::InvalidInput(
-            "The remembered save location is not a directory".into(),
-        ));
+        if prefs.dir.is_empty() {
+            return Err(AppError::InvalidInput(
+                "The remembered save location is unavailable".into(),
+            ));
+        }
+        options["dir"] = prefs.dir.clone().into();
     }
     Ok(())
+}
+
+/// Whether the remembered save location is still a folder.
+fn remembered_folder_exists(prefs: &Preferences) -> bool {
+    let exists = std::fs::metadata(&prefs.last_save_location).is_ok_and(|meta| meta.is_dir());
+    if !exists {
+        log::warn!(
+            "downloads: the remembered save location is unavailable; using the default folder"
+        );
+    }
+    exists
 }
 
 fn matches(pattern: &str, value: &str) -> bool {
@@ -269,13 +301,10 @@ pub(super) fn options(prefs: &Preferences, request: &AddRequest) -> Result<Value
         options["filename-hint"] = name.clone().into();
         options["filename-hint-source"] = serde_json::to_value(request.filename_source)?;
     }
-    if prefs.remember_save_location && !prefs.last_save_location.is_empty() {
-        let path = std::path::Path::new(&prefs.last_save_location);
-        if !std::fs::metadata(path).map_err(AppError::from)?.is_dir() {
-            return Err(AppError::InvalidInput(
-                "The remembered save location is not a directory".into(),
-            ));
-        }
+    if prefs.remember_save_location
+        && !prefs.last_save_location.is_empty()
+        && remembered_folder_exists(prefs)
+    {
         options["dir"] = prefs.last_save_location.clone().into();
     } else if prefs.file_category_enabled
         && !url::Url::parse(&request.url).is_ok_and(|url| url.scheme() == "magnet")
@@ -550,7 +579,12 @@ mod tests {
             root.path().join("documents")
         );
         prefs.remember_save_location = true;
+        // A deleted remembered folder is not recreated (#872): the download
+        // is placed as if nothing were remembered.
         std::fs::remove_dir(&remembered).unwrap();
-        assert!(options(&prefs, &request).is_err());
+        assert_eq!(
+            std::path::Path::new(options(&prefs, &request).unwrap()["dir"].as_str().unwrap()),
+            root.path().join("documents")
+        );
     }
 }

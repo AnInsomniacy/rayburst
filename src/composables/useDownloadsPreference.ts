@@ -19,7 +19,7 @@ export interface DownloadsForm {
   fileCategories: FileCategory[]
   maxConcurrentDownloads: number
   streamMaxConnections: number
-  sharingMode: 'stop-by-condition' | 'manual-stop'
+  sharingMode: 'stop-by-condition' | 'stop-when-done' | 'manual-stop'
   shareRatio: number
   shareTime: number
   maxTries: number
@@ -67,7 +67,12 @@ export function buildDownloadsForm(config: AppConfig, defaultDir: string = ''): 
         : buildDefaultCategories(),
     maxConcurrentDownloads: config.maxConcurrentDownloads ?? D.maxConcurrentDownloads,
     streamMaxConnections: config.streamMaxConnections ?? D.streamMaxConnections,
-    sharingMode: (config.keepSharing ?? D.keepSharing) ? 'manual-stop' : 'stop-by-condition',
+    sharingMode:
+      (config.keepSharing ?? D.keepSharing)
+        ? 'manual-stop'
+        : (config.stopSharingWhenDone ?? D.stopSharingWhenDone)
+          ? 'stop-when-done'
+          : 'stop-by-condition',
     shareRatio: config.shareRatio ?? D.shareRatio,
     shareTime: config.shareTime ?? D.shareTime,
     maxTries: config.maxTries ?? D.maxTries,
@@ -106,6 +111,8 @@ export function buildDownloadsForm(config: AppConfig, defaultDir: string = ''): 
  */
 export function buildDownloadsSystemConfig(f: DownloadsForm): Record<string, string> {
   const keepSharing = f.sharingMode === 'manual-stop'
+  // A seeding time of zero stops a finished download at once (#606).
+  const whenDone = f.sharingMode === 'stop-when-done'
   return {
     dir: f.dir,
     'max-concurrent-downloads': String(f.maxConcurrentDownloads),
@@ -118,8 +125,8 @@ export function buildDownloadsSystemConfig(f: DownloadsForm): Record<string, str
     'incomplete-suffix': f.incompleteSuffix,
     'max-tries': String(f.maxTries),
     'retry-wait': String(f.retryWait),
-    'seed-ratio': keepSharing ? '0' : String(f.shareRatio),
-    'seed-time': keepSharing ? '' : String(f.shareTime),
+    'seed-ratio': keepSharing || whenDone ? '0' : String(f.shareRatio),
+    'seed-time': keepSharing ? '' : whenDone ? '0' : String(f.shareTime),
     'keep-sharing': String(keepSharing),
   }
 }
@@ -132,6 +139,7 @@ export function transformDownloadsForStore(f: DownloadsForm): Partial<AppConfig>
   const data = { ...f } as Partial<AppConfig> & Record<string, unknown>
   delete data.sharingMode
   data.keepSharing = f.sharingMode === 'manual-stop'
+  data.stopSharingWhenDone = f.sharingMode === 'stop-when-done'
 
   // Guard: auto-populate default categories when classification is enabled but
   // the categories array is empty (edge case from GitHub issue #229).

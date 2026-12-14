@@ -26,7 +26,7 @@ import {
   invalidInputOut,
 } from '@shared/utils/batchHelpers'
 import { resolveDownloadCategory, resolveFileSetCategory } from '@shared/utils/fileCategory'
-import { buildOuts } from '@shared/utils/rename'
+import { buildOuts, hasNamePlaceholders } from '@shared/utils/rename'
 import {
   buildEngineOptions,
   classifySubmitError,
@@ -79,7 +79,13 @@ import {
   useDialog,
 } from 'naive-ui'
 import { useAppMessage } from '@/composables/useAppMessage'
-import type { BatchItem, BatchItemKind, BtFileSelectionItem, UserAgentProfile } from '@shared/types'
+import type {
+  BatchItem,
+  BatchItemKind,
+  BtFileSelectionItem,
+  ExternalDownloadContext,
+  UserAgentProfile,
+} from '@shared/types'
 import { FolderOpenOutline, CloudUploadOutline } from '@vicons/ionicons5'
 import { vMotionAutoAnimate } from '@/directives/motionAutoAnimate'
 import { defaultMediaOptions, mediaOutputHint } from '@shared/utils/media'
@@ -221,7 +227,17 @@ const { singleUrl, filename, outputName, resolvingFilename, canResolveFilename, 
   (text) => message.warning(text),
 )
 const singleSize = computed(() => (singleUrl.value ? sizeOf(singleUrl.value) : null))
-const sizingSingle = computed(() => !!singleUrl.value && previews.isPreviewing(singleUrl.value))
+// A list of links is named from one pattern (#770).
+const renamePlaceholder = computed(() =>
+  normalizeUriLines(form.value.uris).length > 1
+    ? t('task.task-out-batch-tips', { tokens: '{name} {ext} {date}', counter: '(01+1)' })
+    : t('task.task-out-tips'),
+)
+const sizingSingle = computed(
+  () =>
+    !!singleUrl.value &&
+    (previews.isPreviewing(singleUrl.value) || !!form.value.uriRequestContexts?.[singleUrl.value]?.checking),
+)
 // Site rules cap connections when the download is created; the field shows
 // the number the download will really use (#719).
 interface SiteConnectionCap {
@@ -322,7 +338,13 @@ const uriOptionsValid = computed(
     !form.value.uris.trim() ||
     (areConfigFieldsValid({ streamMaxConnections: form.value.streamMaxConnections }) && checksumValid.value),
 )
-const canSubmit = computed(() => uriOptionsValid.value && torrentItemsReady.value)
+// A browser download the engine is still checking may yet go back to the browser (#863).
+const checkingRequests = computed(
+  () =>
+    Object.values(form.value.uriRequestContexts ?? {}).some((context) => context?.checking) ||
+    batch.value.some((item) => item.browserContext?.checking),
+)
+const canSubmit = computed(() => uriOptionsValid.value && torrentItemsReady.value && !checkingRequests.value)
 
 // Sync download settings with the latest preference every time the dialog
 // opens. AddTask is kept mounted (`:show` not `v-if`), so form values would
@@ -379,7 +401,10 @@ const dirLabel = computed(() => (categoryEnabled.value ? t('task.task-custom-dir
 
 async function resolveCategoryMatches(): Promise<Map<string, { label: string; directory: string }>> {
   const uris = normalizeUriLines(form.value.uris).filter((uri) => !isMagnetUri(uri))
-  const outs = uris.length > 1 && form.value.out ? buildOuts(uris, form.value.out) : []
+  const outs =
+    (uris.length > 1 || hasNamePlaceholders(form.value.out)) && form.value.out
+      ? buildOuts(uris, form.value.out, announcedName)
+      : []
   const matched = new Map<string, { label: string; directory: string }>()
 
   for (const [index, uri] of uris.entries()) {
@@ -514,8 +539,8 @@ function onDirInput(value: string) {
 
 // A held browser download that was not confirmed in time went back to the
 // browser; adding it now would download it twice.
-function withdrawRequest(id: string) {
-  draftRequestIds.delete(id)
+function withdrawRequest(id: string, reason?: string) {
+  const owned = draftRequestIds.delete(id)
   const before = batch.value.length
   appStore.pendingBatch = batch.value.filter((item) => item.browserContext?.requestId !== id)
   const contexts = form.value.uriRequestContexts ?? {}
@@ -527,15 +552,108 @@ function withdrawRequest(id: string) {
       .filter((line) => !withdrawn.has(line.trim()))
       .join('\n')
   }
-  if (withdrawn.size > 0 || appStore.pendingBatch.length !== before) message.info(t('task.browser-kept-download'))
+  if (withdrawn.size === 0 && appStore.pendingBatch.length === before) return
+  // A dialog the browser download alone filled has nothing left to show.
+  if (owned && !form.value.uris.trim() && batch.value.length === 0 && activeTab.value === ADD_TASK_TYPE.URI) {
+    void handleClose(false)
+    return
+  }
+  message.info(reason === 'check-failed' ? t('task.browser-kept-download-check') : t('task.browser-kept-download'))
+}
+
+interface VerifiedRequest {
+  id: string
+  /** The link the dialog shows. */
+  url: string
+  /** The link the engine will download, when the browser's own address replaced it. */
+  verifiedUrl: string
+  size: number | null
+  /** Whether the browser still holds the download for the dialog's answer. */
+  held: boolean
+}
+
+// The engine's check of a browser download shown at once passed (#863).
+function settleRequest(verified: VerifiedRequest) {
+  const settle = (context: ExternalDownloadContext): ExternalDownloadContext => ({
+    ...context,
+    checking: false,
+    size: verified.size ?? context.size,
+    // A released download is the dialog's own now; it is added like any link.
+    requestId: verified.held ? context.requestId : undefined,
+  })
+  // Settled in place: a torrent's metainfo is being read into this very item,
+  // and its payload becomes that metainfo, not a link.
+  for (const item of batch.value) {
+    if (item.browserContext?.requestId !== verified.id) continue
+    item.browserContext = settle(item.browserContext)
+    if (item.kind !== 'torrent') item.payload = verified.verifiedUrl
+  }
+  const contexts = form.value.uriRequestContexts ?? {}
+  const entry = Object.entries(contexts).find(([, context]) => context?.requestId === verified.id)
+  if (entry) {
+    const [uri, context] = entry
+    const next = { ...contexts }
+    delete next[uri]
+    next[verified.verifiedUrl] = settle(context)
+    form.value.uriRequestContexts = next
+    if (uri !== verified.verifiedUrl) {
+      form.value.uris = form.value.uris
+        .split('\n')
+        .map((line) => (line.trim() === uri ? verified.verifiedUrl : line))
+        .join('\n')
+    }
+  }
+  if (!verified.held) draftRequestIds.delete(verified.id)
+}
+
+interface RequestState {
+  id: string
+  state: 'checking' | 'verified' | 'gone'
+  verified?: VerifiedRequest
+}
+
+/** Request IDs the dialog shows as being checked. */
+const checkingIds = computed(() =>
+  [...Object.values(form.value.uriRequestContexts ?? {}), ...batch.value.map((item) => item.browserContext)].flatMap(
+    (context) => (context?.checking && context.requestId ? [context.requestId] : []),
+  ),
+)
+
+// A check can end before this window listens for it; ask for what was missed.
+async function reconcileChecking(ids: string[]) {
+  if (ids.length === 0) return
+  try {
+    const states = await invoke<RequestState[]>('download_request_states', { ids })
+    for (const state of states) {
+      if (state.state === 'verified' && state.verified) settleRequest(state.verified)
+      else if (state.state === 'gone') withdrawRequest(state.id, 'check-failed')
+    }
+  } catch (error) {
+    logger.debug('AddTask.reconcileChecking', getErrorMessage(error))
+  }
 }
 
 let unlistenWithdrawn: UnlistenFn | null = null
-onBeforeUnmount(() => unlistenWithdrawn?.())
+let unlistenVerified: UnlistenFn | null = null
+let stopReconciling: (() => void) | null = null
+onBeforeUnmount(() => {
+  unlistenWithdrawn?.()
+  unlistenVerified?.()
+  stopReconciling?.()
+})
 
 onMounted(async () => {
-  unlistenWithdrawn = await listen<{ id: string }>('downloads:handoff-expired', ({ payload }) =>
-    withdrawRequest(payload.id),
+  unlistenWithdrawn = await listen<{ id: string; reason?: string }>('downloads:handoff-expired', ({ payload }) =>
+    withdrawRequest(payload.id, payload.reason),
+  )
+  unlistenVerified = await listen<VerifiedRequest>('downloads:handoff-verified', ({ payload }) =>
+    settleRequest(payload),
+  )
+  // Watched only once both listeners exist, so nothing falls between them.
+  stopReconciling = watch(
+    () => checkingIds.value.join(' '),
+    () => reconcileChecking(checkingIds.value),
+    { immediate: true },
   )
   if (!form.value.dir) {
     try {
@@ -1102,7 +1220,7 @@ defineExpose({ dismiss: () => handleClose(), reset, prepared: () => opening })
         <div class="download-settings" data-reveal="2">
           <NFormItem :label="t('task.task-out') + ':'">
             <NInputGroup>
-              <NInput v-model:value="filename" :placeholder="t('task.task-out-tips')" :autofocus="false">
+              <NInput v-model:value="filename" :placeholder="renamePlaceholder" :autofocus="false">
                 <template v-if="singleSize !== null || sizingSingle" #suffix>
                   <Transition name="content-fade" mode="out-in">
                     <NSpin v-if="sizingSingle" key="sizing" :size="12" class="filename-size" />

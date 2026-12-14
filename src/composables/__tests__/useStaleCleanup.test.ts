@@ -22,8 +22,12 @@ vi.mock('@tauri-apps/api/core', () => ({
   },
 }))
 
-const { getCompletedRecordRetentionCutoff, runCompletedRecordRetentionCleanup, runStaleRecordCleanup } =
-  await import('../useStaleCleanup')
+const {
+  getCompletedRecordRetentionCutoff,
+  runCompletedRecordRetentionCleanup,
+  runHistoryMaintenance,
+  runStaleRecordCleanup,
+} = await import('../useStaleCleanup')
 
 describe('runStaleRecordCleanup', () => {
   beforeEach(() => {
@@ -115,5 +119,31 @@ describe('completed record retention', () => {
     expect(result).toEqual({ scanned: 3, removed: 1 })
     expect(removeHistoryRecords).toHaveBeenCalledWith(['old'])
     expect(removeTaskRecord).toHaveBeenCalledWith({ gid: 'old' })
+  })
+})
+
+describe('runHistoryMaintenance', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  // #860: a download finished in this session stays in the engine's result list.
+  it('drops the engine result of a record whose file is gone', async () => {
+    mockCheckPathExists.mockResolvedValue(false)
+    const removeStaleRecords = vi.fn().mockResolvedValue(undefined)
+    const removeTaskRecord = vi.fn().mockResolvedValue(undefined)
+
+    await runHistoryMaintenance({
+      autoDeleteStaleRecords: true,
+      completedRecordRetentionDays: 0,
+      getRecords: vi.fn().mockResolvedValue([{ gid: 'g1', name: 'gone.zip', dir: '/dl', status: 'complete' }]),
+      removeStaleRecords,
+      removeHistoryRecords: vi.fn(),
+      removeTaskRecord,
+      extractFilePaths: () => ['/dl/gone.zip'],
+    })
+
+    expect(removeStaleRecords).toHaveBeenCalledWith(['g1'])
+    expect(removeTaskRecord).toHaveBeenCalledWith({ gid: 'g1' })
   })
 })

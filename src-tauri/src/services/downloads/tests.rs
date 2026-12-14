@@ -189,6 +189,34 @@ async fn the_dialog_answers_a_held_download_exactly_once() {
     ));
 }
 
+#[test]
+fn a_dialog_that_listened_late_learns_how_checks_ended() {
+    let handoffs = Handoffs::default();
+    let state = |handoffs: &Handoffs, id: &str| {
+        handoffs.states(&[id.to_owned()])[0]["state"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    let (_, on_withdraw) = recorder();
+    let failed = handoffs.open(on_withdraw);
+    let failed_id = failed.id().to_owned();
+    assert_eq!(state(&handoffs, &failed_id), "checking");
+    drop(failed);
+    assert_eq!(state(&handoffs, &failed_id), "gone");
+
+    let (withdrawn, on_withdraw) = recorder();
+    let passed = handoffs.open(on_withdraw);
+    let passed_id = passed.id().to_owned();
+    handoffs.record_verified(&passed_id, serde_json::json!({ "held": false }));
+    passed.release();
+    let states = handoffs.states(&[passed_id]);
+    assert_eq!(states[0]["state"], "verified");
+    assert_eq!(states[0]["verified"]["held"], false);
+    assert!(withdrawn.lock().unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn unanswered_or_abandoned_requests_go_back_to_the_browser() {
     let handoffs = Handoffs::default();

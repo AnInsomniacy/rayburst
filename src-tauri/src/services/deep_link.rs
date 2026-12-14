@@ -68,6 +68,13 @@ pub fn filter_external_input_args(args: &[String]) -> Vec<String> {
 }
 
 /// Returns true when argv belongs to the OS autostart path.
+/// The browser extension's launcher started Rayburst for a download (#776).
+pub const BROWSER_ACTIVATION_ARG: &str = "--browser-activation";
+
+pub fn is_browser_activation(args: &[String]) -> bool {
+    args.iter().any(|arg| arg == BROWSER_ACTIVATION_ARG)
+}
+
 pub fn is_autostart_arg_launch(args: &[String]) -> bool {
     args.iter()
         .any(|arg| arg == "--autostart" || arg.starts_with("--autostart="))

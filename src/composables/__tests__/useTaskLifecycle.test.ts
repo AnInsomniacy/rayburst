@@ -337,6 +337,16 @@ describe('extractHistoryFilePaths', () => {
     expect(paths).toEqual(['/dl/a.zip', '/dl/b.zip', '/dl/c.zip'])
   })
 
+  it('leaves out torrent files that were not selected', () => {
+    const meta = JSON.stringify({
+      files: [
+        { path: '/dl/t/a.mkv', selected: 'true', uris: [] },
+        { path: '/dl/t/extras.nfo', selected: 'false', uris: [] },
+      ],
+    })
+    expect(extractHistoryFilePaths(makeRecord({ meta }))).toEqual(['/dl/t/a.mkv'])
+  })
+
   it('falls back to dir + name when meta.files is absent', () => {
     const paths = extractHistoryFilePaths(makeRecord({ dir: '/dl', name: 'file.zip', meta: undefined }))
     expect(paths).toEqual(['/dl/file.zip'])

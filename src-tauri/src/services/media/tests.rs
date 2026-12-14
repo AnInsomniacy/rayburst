@@ -185,7 +185,7 @@ impl Fixture {
     async fn ready(&self, request: ProbeRequest) -> Presentation {
         let id = request.id;
         self.service
-            .create(request, Format::Mkv)
+            .create(request, Format::Mkv, json!({}))
             .await
             .expect("probe creation");
         tokio::time::timeout(Duration::from_secs(5), async {
@@ -321,7 +321,7 @@ async fn cancellation_tombstone_prevents_late_creation_and_expiry_removes_only_p
     assert_eq!(
         fixture
             .service
-            .create(cancelled, Format::Mp4)
+            .create(cancelled, Format::Mp4, json!({}))
             .await
             .expect("late create")["state"],
         "cancelled"
@@ -354,7 +354,10 @@ async fn malformed_request_contexts_never_reach_the_engine() {
         }],
     });
     assert_eq!(
-        fixture.service.create(authenticated, Format::Mp4).await,
+        fixture
+            .service
+            .create(authenticated, Format::Mp4, json!({}))
+            .await,
         Err(Error::UnsupportedSource)
     );
     assert_eq!(fixture.engine.additions.load(Ordering::Relaxed), 0);

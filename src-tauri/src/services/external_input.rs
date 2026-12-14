@@ -32,6 +32,9 @@ pub struct ExternalDownloadInput {
     /// Bytes to download, when the browser or the engine's check knows them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub size: Option<u64>,
+    /// The engine is still checking this held download; it cannot be added yet.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checking: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
@@ -82,6 +85,17 @@ pub fn take_pending_external_inputs(
             let mut inner = poisoned.into_inner();
             inner.frontend_ready = true;
             take_pending_payload(&mut inner)
+        }
+    }
+}
+
+/// A start for a browser download keeps the main window hidden: the add
+/// dialog, or the download list when the user chose it, shows instead (#776).
+pub fn start_silently(app: &AppHandle) {
+    if let Some(state) = app.try_state::<PendingExternalInputState>() {
+        match state.0.lock() {
+            Ok(mut inner) => inner.silent = true,
+            Err(poisoned) => poisoned.into_inner().silent = true,
         }
     }
 }
@@ -231,6 +245,7 @@ mod tests {
                 ],
                 source: Some("http-api".to_string()),
                 size: None,
+                checking: false,
             });
             inner.silent = true;
         }
@@ -270,6 +285,7 @@ mod tests {
                 request_headers: vec![],
                 source: Some("http-api".to_string()),
                 size: None,
+                checking: false,
             });
             inner.silent = true;
         }

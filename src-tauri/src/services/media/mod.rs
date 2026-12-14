@@ -47,6 +47,7 @@ impl MediaService {
         self: &Arc<Self>,
         request: ProbeRequest,
         format: Format,
+        network: Value,
     ) -> Result<Value, Error> {
         let fingerprint = format!(
             "{:x}",
@@ -82,7 +83,7 @@ impl MediaService {
         let response = record.response();
         let worker = self.clone();
         tokio::spawn(async move {
-            worker.probe(record, request.source).await;
+            worker.probe(record, request.source, network).await;
         });
         Ok(response)
     }

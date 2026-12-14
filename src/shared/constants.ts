@@ -248,6 +248,7 @@ export const DEFAULT_APP_CONFIG = {
   shareRatio: 2, // Transmission/qBT-style default for healthy P2P contribution
   shareTime: 2880, // 48h default sharing window
   keepSharing: false, // stop by condition by default
+  stopSharingWhenDone: false,
 
   // ── BitTorrent (qBT/Transmission/Deluge conventions) ──────────
   btMaxPeers: ENGINE_DEFAULT_BT_MAX_PEERS,

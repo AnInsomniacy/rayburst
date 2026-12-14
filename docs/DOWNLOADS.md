@@ -33,6 +33,17 @@ would give; it waits for typing to settle, reads four at a time, at most the fir
 The lookup button reads the single download again and takes its name over the
 browser's; no read creates a task.
 
+A list of links is named from one pattern: `(01+1)` counts up (or down with `-`),
+and `{name}`, `{ext}` and `{date}` take each file's own name and extension, from
+the browser or the size read when one announced it and from the link otherwise,
+and the local date (`YYYY-MM-DD`). A pattern without either gets a `_1`, `_2`, …
+suffix. Each link can also be named on its own with the aria2 input-file syntax,
+an indented `out=` line below it; such a list is not renamed by the pattern.
+
+Task details calculate the SHA-256, SHA-512, SHA-1 or MD5 digest of a completed
+single file on request, natively and off the UI thread, for comparison with a
+published one.
+
 Completed, inactive single files can be renamed from task details. Native exclusive
 rename preserves existing destination files. A SQLite intent records filesystem work
 before it starts and reconciles an interrupted history update at startup. Active and
@@ -115,12 +126,23 @@ With `verify`, the engine requests the first byte of the URL with the browser's
 request context (`aria2.probe`) before anything is created; a check that takes
 longer than 8 s answers `unreachable`. Chromium names a held download after 15 s
 whatever the extension does, so the answer has to come before. With the confirm
-behavior, or for `.torrent` links, `ack: "early"` is answered `accepted` once the
-add dialog shows the download: the dialog has no time limit, several downloads can
-gather in it, and closing it discards them, as in other download managers. With
-`ack: "final"` the request stays open while the dialog shows the download; closing
-the dialog answers `cancelled`, and a request that times out or whose extension
-disconnects is withdrawn from the dialog. The dialog shows the
+behavior, or for `.torrent` links, the add dialog shows the download at once,
+marked as being checked and not yet addable, while the check runs; a failed check
+takes it out of the dialog again, closing a dialog it alone filled, and answers
+`fallback`. The result is kept natively as well as announced, so a dialog still
+loading when the check ended asks for it once it listens. Once the check passes,
+`ack: "early"` is answered `accepted`: the dialog has no time limit, several
+downloads can gather in it, and closing it discards them, as in other download
+managers. With `ack: "final"` the request stays open while the dialog shows the
+download; closing the dialog answers `cancelled`, and a request that times out or
+whose extension disconnects is withdrawn from the dialog.
+
+The check's result travels with the download for 15 minutes: a task created from a
+checked link gets the engine's `expected-length` option with the size the check
+saw, and the address the check landed on as a second source when it is on the same
+host or carries no credentials. A source that then sends another length is not
+used, and the task fails rather than download a different file under the same
+name, such as the HTML page a link answers once its session expired. The dialog shows the
 size the engine's check (or else the browser) reported, with the free space of the
 chosen folder, and warns when it does not fit. Nothing is persisted:
 an error or a lost answer leaves the download to the browser, so no download is
@@ -297,6 +319,11 @@ The application repairs its own `rayburst` activation scheme at startup on Windo
 and Linux. Public download schemes remain explicit user choices. Windows queries
 the effective Shell association instead of inferring it from an application registry
 key. Protocol state is included in the Windows diagnostic export.
+
+The browser host starts the application with `--browser-activation`. Such a start
+stays in the tray, as an autostart does, and a running instance ignores it, so
+contacting the extension never brings a window forward; the handoff itself decides
+what to show.
 
 All native wake requests use one serialized background window creation path.
 WebView readiness controls delivery of pending UI actions; creating a window never
