@@ -455,7 +455,7 @@
     "default-programs": "Standardprogrammer",
     "detect-system-proxy": "Oppdag systemproxy",
     "proxy-detected-success": "Proxy oppdaget fra systeminnstillinger",
-    "proxy-system-not-detected": "Ingen system-proxy oppdaget",
+    "proxy-system-not-detected": "Ingen system-proxy oppdaget. Bare systeminnstillingen leses; adressen du skrev inn påvirkes ikke",
     "proxy-system-detect-failed": "Kunne ikke oppdage system-proxy",
     "speed-schedule-enabled": "Aktiver plan",
     "schedule-from": "Fra",

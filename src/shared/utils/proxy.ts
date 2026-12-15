@@ -64,31 +64,31 @@ export function hasProxyScope(proxy: Pick<ProxyConfig, 'scope'>, scope: string):
 /**
  * Validates a download proxy URL. The engine hands it to libcurl, which
  * accepts `http://`, `https://`, `socks4://`, `socks4a://`, `socks5://`,
- * `socks5h://` and a bare `HOST:PORT` (HTTP).
+ * `socks5h://` and a bare `HOST:PORT` (HTTP), which must name its port.
  */
 export function isValidAria2ProxyUrl(url: string): boolean {
   if (!url || !url.trim()) return true
   const trimmed = url.trim()
 
   if (/^(https?|socks4a?|socks5h?):\/\//i.test(trimmed)) {
-    try {
-      new URL(trimmed)
-      return true
-    } catch {
-      return false
-    }
+    const parsed = parseUrl(trimmed)
+    return !!parsed?.hostname
   }
+  if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) return false
 
-  if (!/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(trimmed)) {
-    try {
-      new URL(`http://${trimmed}`)
-      return true
-    } catch {
-      return false
-    }
+  // A bare HOST:PORT. Anything more is a mistyped scheme such as
+  // "http//:127.0.0.1:7890", which would otherwise read as the host "http" (#879).
+  const parsed = parseUrl(`http://${trimmed}`)
+  // The URL parser drops a default port (":80"), so the port is read from the text.
+  return !!parsed?.hostname && /:\d{1,5}$/.test(trimmed) && parsed.pathname === '/' && !parsed.search && !parsed.hash
+}
+
+function parseUrl(value: string): URL | null {
+  try {
+    return new URL(value)
+  } catch {
+    return null
   }
-
-  return false
 }
 
 export function isValidBtProxyUrl(url: string): boolean {

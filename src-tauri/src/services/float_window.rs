@@ -147,6 +147,16 @@ pub struct FloatWindow {
     quiet_since: Mutex<Option<Instant>>,
     /// The orb is hidden behind an application in fullscreen.
     covered: Arc<AtomicBool>,
+    /// The last update sent, so an unchanged one is not sent again.
+    last_update: Mutex<Option<String>>,
+}
+
+/// Set when a floating webview starts listening: it has seen no update yet.
+static RESEND: AtomicBool = AtomicBool::new(false);
+
+/// The next update goes out even if it equals the last one.
+pub fn resend() {
+    RESEND.store(true, Ordering::Release);
 }
 
 impl FloatWindow {
@@ -177,6 +187,23 @@ impl FloatWindow {
                     progress: super::stat::task_progress(&active),
                     tasks: queue(tasks),
                 };
+                // WebView2 keeps memory for every script a page is sent
+                // (WebView2Feedback#5780, tauri#12724), so a sharing orb that
+                // stays open for hours gets only what changed (#876).
+                let Ok(serialized) = serde_json::to_string(&update) else {
+                    return;
+                };
+                let mut last = self
+                    .last_update
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if !RESEND.swap(false, Ordering::AcqRel)
+                    && last.as_deref() == Some(serialized.as_str())
+                {
+                    return;
+                }
+                *last = Some(serialized);
+                drop(last);
                 for label in [LABEL, PANEL_LABEL] {
                     if let Err(error) = app.emit_to(label, UPDATE_EVENT, &update) {
                         log::debug!("float_window:emit-failed label={label} error={error}");
@@ -475,15 +502,31 @@ fn queue(tasks: &[Aria2Task]) -> Vec<Aria2Task> {
         .filter(|task| matches!(task.status.as_str(), "active" | "waiting" | "paused"))
         .collect();
     queue.sort_by_key(|task| rank(task));
-    queue
-        .into_iter()
-        .take(MAX_TASKS)
-        .map(|task| {
-            let mut task = task.clone();
-            task.files.truncate(1);
-            task
-        })
-        .collect()
+    queue.into_iter().take(MAX_TASKS).map(slim).collect()
+}
+
+/// What the orb and its panel show of a task: its name, state, sizes, speeds
+/// and, while it downloads, its pieces. Tracker lists and further sources stay
+/// out of the twice-a-second update; the first address and a magnet link
+/// without metadata yet still name the task.
+fn slim(task: &Aria2Task) -> Aria2Task {
+    let mut task = task.clone();
+    task.files.truncate(1);
+    for file in &mut task.files {
+        file.uris.truncate(1);
+    }
+    if let Some(bittorrent) = task.bittorrent.as_mut() {
+        bittorrent.announce_list = None;
+        bittorrent.comment = None;
+        if bittorrent.info.is_some() {
+            bittorrent.magnet_link = None;
+        }
+    }
+    if task.status != "active" || task.seeder.as_deref() == Some("true") {
+        task.bitfield = None;
+    }
+    task.followed_by = None;
+    task
 }
 
 /// Borderless and transparent on top of other windows, out of the taskbar and
@@ -989,6 +1032,51 @@ mod tests {
         ];
         let gids: Vec<_> = queue(&tasks).into_iter().map(|task| task.gid).collect();
         assert_eq!(gids, ["d", "c", "a"]);
+    }
+
+    #[test]
+    fn a_sharing_torrent_reaches_the_orb_without_trackers_or_pieces() {
+        use crate::aria2::types::{Aria2BtInfo, Aria2BtName};
+        let mut seeding = task("s", "active");
+        seeding.seeder = Some("true".into());
+        seeding.bitfield = Some("ff".repeat(4096));
+        seeding.bittorrent = Some(Aria2BtInfo {
+            info: Some(Aria2BtName {
+                name: "Lost Bitcoin".into(),
+            }),
+            announce_list: Some(vec![vec!["udp://tracker.example:1337".into()]; 200]),
+            magnet_link: Some("magnet:?xt=urn:btih:00".into()),
+            ..Default::default()
+        });
+        let mut downloading = task("d", "active");
+        downloading.bitfield = Some("f0".into());
+
+        let queued = queue(&[seeding, downloading]);
+        let sent = &queued[0];
+        assert_eq!(
+            sent.bittorrent
+                .as_ref()
+                .and_then(|bt| bt.info.as_ref())
+                .map(|info| info.name.as_str()),
+            Some("Lost Bitcoin")
+        );
+        assert!(sent.bitfield.is_none());
+        assert!(sent
+            .bittorrent
+            .as_ref()
+            .is_some_and(|bt| bt.announce_list.is_none() && bt.magnet_link.is_none()));
+        // Without metadata the magnet link still names the task.
+        let mut magnet = task("m", "active");
+        magnet.bittorrent = Some(Aria2BtInfo {
+            magnet_link: Some("magnet:?xt=urn:btih:00&dn=Name".into()),
+            ..Default::default()
+        });
+        assert!(queue(&[magnet])[0]
+            .bittorrent
+            .as_ref()
+            .is_some_and(|bt| bt.magnet_link.is_some()));
+        // A download still draws its pieces in the panel.
+        assert_eq!(queued[1].bitfield.as_deref(), Some("f0"));
     }
 
     const AREA: Rect = Rect {

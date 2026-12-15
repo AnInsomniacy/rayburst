@@ -455,7 +455,7 @@
     "default-programs": "โปรแกรมเริ่มต้น",
     "detect-system-proxy": "ตรวจจับพร็อกซีระบบ",
     "proxy-detected-success": "ตรวจพบพร็อกซีจากการตั้งค่าระบบ",
-    "proxy-system-not-detected": "ไม่พบพร็อกซีระบบ",
+    "proxy-system-not-detected": "ไม่พบพร็อกซีระบบ ปุ่มนี้อ่านเฉพาะการตั้งค่าของระบบ ไม่มีผลกับที่อยู่ที่คุณกรอกไว้",
     "proxy-system-detect-failed": "ตรวจจับพร็อกซีระบบล้มเหลว",
     "speed-schedule-enabled": "เปิดใช้ตารางเวลา",
     "schedule-from": "จาก",

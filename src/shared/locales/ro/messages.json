@@ -455,7 +455,7 @@
     "default-programs": "Programe implicite",
     "detect-system-proxy": "Detectare proxy sistem",
     "proxy-detected-success": "Proxy detectat din setările sistemului",
-    "proxy-system-not-detected": "Nu a fost detectat niciun proxy de sistem",
+    "proxy-system-not-detected": "Nu a fost detectat niciun proxy de sistem. Se citește doar setarea sistemului; adresa introdusă nu este afectată",
     "proxy-system-detect-failed": "Detectarea proxy-ului de sistem a eșuat",
     "speed-schedule-enabled": "Activare programare",
     "schedule-from": "De la",

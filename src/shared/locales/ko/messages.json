@@ -455,7 +455,7 @@
     "default-programs": "기본 프로그램",
     "detect-system-proxy": "시스템 프록시 감지",
     "proxy-detected-success": "시스템 설정에서 프록시가 감지되었습니다",
-    "proxy-system-not-detected": "시스템 프록시가 감지되지 않았습니다",
+    "proxy-system-not-detected": "시스템 프록시가 감지되지 않았습니다. 시스템 설정만 확인하며, 입력한 주소에는 영향을 주지 않습니다",
     "proxy-system-detect-failed": "시스템 프록시 감지에 실패했습니다",
     "speed-schedule-enabled": "스케줄 활성화",
     "schedule-from": "시작",

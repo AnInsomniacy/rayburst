@@ -455,7 +455,7 @@
     "default-programs": "Програми по подразбиране",
     "detect-system-proxy": "Откриване на системен прокси",
     "proxy-detected-success": "Прокси открит от системните настройки",
-    "proxy-system-not-detected": "Не е открит системен прокси",
+    "proxy-system-not-detected": "Не е открит системен прокси. Проверява се само системната настройка; въведеният от вас адрес не се засяга",
     "proxy-system-detect-failed": "Неуспешно откриване на системен прокси",
     "speed-schedule-enabled": "Активиране на графика",
     "schedule-from": "От",

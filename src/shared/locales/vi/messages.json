@@ -455,7 +455,7 @@
     "default-programs": "Chương trình mặc định",
     "detect-system-proxy": "Phát hiện proxy hệ thống",
     "proxy-detected-success": "Đã phát hiện proxy từ cài đặt hệ thống",
-    "proxy-system-not-detected": "Không phát hiện proxy hệ thống",
+    "proxy-system-not-detected": "Không phát hiện proxy hệ thống. Chỉ đọc thiết lập của hệ thống; địa chỉ bạn đã nhập không bị ảnh hưởng",
     "proxy-system-detect-failed": "Phát hiện proxy hệ thống thất bại",
     "speed-schedule-enabled": "Bật lịch tốc độ",
     "schedule-from": "Từ",

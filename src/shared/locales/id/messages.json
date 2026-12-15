@@ -455,7 +455,7 @@
     "default-programs": "Program Default",
     "detect-system-proxy": "Deteksi Proxy Sistem",
     "proxy-detected-success": "Proxy terdeteksi dari pengaturan sistem",
-    "proxy-system-not-detected": "Proxy sistem tidak terdeteksi",
+    "proxy-system-not-detected": "Proxy sistem tidak terdeteksi. Ini hanya membaca pengaturan sistem; alamat yang Anda masukkan tidak terpengaruh",
     "proxy-system-detect-failed": "Gagal mendeteksi proxy sistem",
     "speed-schedule-enabled": "Aktifkan Jadwal",
     "schedule-from": "Dari",

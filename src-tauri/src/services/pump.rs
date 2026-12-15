@@ -64,6 +64,8 @@ pub struct Pump {
     running: Mutex<Option<Running>>,
     /// The task whose details are open; it keeps its whole file list.
     detailed: Mutex<Option<String>>,
+    /// The snapshot the shown window last received.
+    emitted: Mutex<Option<String>>,
 }
 
 /// Files a WebView snapshot carries per task. A torrent can hold tens of
@@ -96,6 +98,7 @@ impl Pump {
             published: watch::Sender::new(Published::default()),
             running: Mutex::new(None),
             detailed: Mutex::new(None),
+            emitted: Mutex::new(None),
         }
     }
 
@@ -250,7 +253,27 @@ impl Pump {
         let snapshot = Arc::new(Snapshot { stat, tasks });
         // A hidden window catches up when it returns: focusing it wakes the
         // pump, and a refresh reads the published snapshot.
-        if view.shown {
+        // WebView2 keeps memory for every script a page is sent
+        // (WebView2Feedback#5780, tauri#12724): an idle window that stays open
+        // gets no copies of the list it already has (#876) unless details are
+        // open. Hiding the window
+        // forgets what it had, so it catches up when shown again.
+        let fresh = if view.shown {
+            serde_json::to_string(&*snapshot).ok()
+        } else {
+            None
+        };
+        let changed = {
+            let mut emitted = self
+                .emitted
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            // Open details read the task's peers on every snapshot.
+            let changed = fresh.is_some() && (detailed.is_some() || *emitted != fresh);
+            *emitted = fresh;
+            changed
+        };
+        if changed {
             if let Err(error) = app.emit_to("main", SNAPSHOT_EVENT, &*snapshot) {
                 log::debug!("pump: emit failed: {error}");
             }

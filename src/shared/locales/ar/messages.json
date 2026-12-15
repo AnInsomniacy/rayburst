@@ -455,7 +455,7 @@
     "default-programs": "البرامج الافتراضية",
     "detect-system-proxy": "كشف وكيل النظام",
     "proxy-detected-success": "تم اكتشاف الوكيل من إعدادات النظام",
-    "proxy-system-not-detected": "لم يتم اكتشاف وكيل النظام",
+    "proxy-system-not-detected": "لم يتم اكتشاف وكيل النظام. هذا يقرأ إعداد النظام فقط ولا يؤثر في العنوان الذي أدخلته",
     "proxy-system-detect-failed": "فشل اكتشاف وكيل النظام",
     "speed-schedule-enabled": "تفعيل جدول السرعة",
     "schedule-from": "من",

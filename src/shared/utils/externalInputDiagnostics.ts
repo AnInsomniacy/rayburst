@@ -78,5 +78,7 @@ export function summarizeAria2Options(options: Aria2EngineOptions): LogFields {
     headerNames: headerNames.join(',') || 'none',
     hasCookieHeader: headerNames.some((name) => name.toLowerCase() === 'cookie'),
     hasAuthorizationHeader: headerNames.some((name) => name.toLowerCase() === 'authorization'),
+    // The connections a task was created with; the engine default when unset (#875).
+    split: typeof options.split === 'string' ? options.split : 'default',
   }
 }

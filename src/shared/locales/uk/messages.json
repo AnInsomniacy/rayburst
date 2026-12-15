@@ -455,7 +455,7 @@
     "default-programs": "Програми за замовчуванням",
     "detect-system-proxy": "Виявити системний проксі",
     "proxy-detected-success": "Проксі виявлено з налаштувань системи",
-    "proxy-system-not-detected": "Системний проксі не виявлено",
+    "proxy-system-not-detected": "Системний проксі не виявлено. Перевіряється лише налаштування системи; введену адресу це не змінює",
     "proxy-system-detect-failed": "Не вдалося виявити системний проксі",
     "speed-schedule-enabled": "Увімкнути розклад",
     "schedule-from": "З",

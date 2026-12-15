@@ -455,7 +455,7 @@
     "default-programs": "Varsayılan Programlar",
     "detect-system-proxy": "Sistem Proxy Algıla",
     "proxy-detected-success": "Sistem ayarlarından proxy algılandı",
-    "proxy-system-not-detected": "Sistem proxy algılanmadı",
+    "proxy-system-not-detected": "Sistem proxy algılanmadı. Yalnızca sistem ayarı okunur; girdiğiniz adres etkilenmez",
     "proxy-system-detect-failed": "Sistem proxy algılanamadı",
     "speed-schedule-enabled": "Programı etkinleştir",
     "schedule-from": "Başlangıç",

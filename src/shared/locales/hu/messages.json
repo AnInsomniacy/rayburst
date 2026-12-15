@@ -455,7 +455,7 @@
     "default-programs": "Alapértelmezett programok",
     "detect-system-proxy": "Rendszer proxy felismerése",
     "proxy-detected-success": "Proxy felismerve a rendszerbeállításokból",
-    "proxy-system-not-detected": "Nem található rendszer proxy",
+    "proxy-system-not-detected": "Nem található rendszer proxy. Csak a rendszerbeállítás olvasható ki; a beírt címet ez nem érinti",
     "proxy-system-detect-failed": "Nem sikerült felismerni a rendszer proxyt",
     "speed-schedule-enabled": "Ütemezés engedélyezése",
     "schedule-from": "Ettől",

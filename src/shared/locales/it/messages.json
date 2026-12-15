@@ -455,7 +455,7 @@
     "default-programs": "Programmi predefiniti",
     "detect-system-proxy": "Rileva proxy di sistema",
     "proxy-detected-success": "Proxy rilevato dalle impostazioni di sistema",
-    "proxy-system-not-detected": "Nessun proxy di sistema rilevato",
+    "proxy-system-not-detected": "Nessun proxy di sistema rilevato. Viene letta solo l'impostazione di sistema; l'indirizzo inserito non cambia",
     "proxy-system-detect-failed": "Rilevamento del proxy di sistema non riuscito",
     "speed-schedule-enabled": "Attiva pianificazione",
     "schedule-from": "Da",

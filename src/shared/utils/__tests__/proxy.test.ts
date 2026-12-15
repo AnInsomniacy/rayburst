@@ -5,6 +5,7 @@ import {
   buildTaskProxyOptions,
   getDefaultTaskProxyMode,
   getDownloadProxy,
+  isValidAria2ProxyUrl,
   normalizeProxyMode,
   proxySwitchValueToMode,
   resolveAppProxyUrl,
@@ -111,5 +112,34 @@ describe('resolveAppProxyUrl', () => {
         PROXY_SCOPES.UPDATE_TRACKERS,
       ),
     ).toBeNull()
+  })
+})
+
+describe('isValidAria2ProxyUrl', () => {
+  it('accepts proxy URLs and a bare HOST:PORT', () => {
+    for (const value of [
+      '',
+      'http://127.0.0.1:7890',
+      'socks5h://user:pass@proxy.example:1080',
+      'https://proxy.example',
+      '127.0.0.1:7890',
+      '[::1]:7890',
+      'user:pass@proxy.example:8080',
+      'proxy.example:80',
+    ]) {
+      expect(isValidAria2ProxyUrl(value), value).toBe(true)
+    }
+  })
+
+  it('rejects mistyped schemes and addresses without a port (#879)', () => {
+    for (const value of [
+      'http//:127.0.0.1:17111',
+      'http:/127.0.0.1:7890',
+      '127.0.0.1',
+      'ftp://proxy:21',
+      'host:7890/path',
+    ]) {
+      expect(isValidAria2ProxyUrl(value), value).toBe(false)
+    }
   })
 })

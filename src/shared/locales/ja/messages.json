@@ -455,7 +455,7 @@
     "default-programs": "既定のプログラム",
     "detect-system-proxy": "システムプロキシを検出",
     "proxy-detected-success": "システム設定からプロキシを検出しました",
-    "proxy-system-not-detected": "システムプロキシが検出されませんでした",
+    "proxy-system-not-detected": "システムプロキシが検出されませんでした。システム設定を読み取るだけで、入力したアドレスには影響しません",
     "proxy-system-detect-failed": "システムプロキシの検出に失敗しました",
     "speed-schedule-enabled": "スケジュールを有効化",
     "schedule-from": "開始",

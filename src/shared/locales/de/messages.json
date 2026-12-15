@@ -455,7 +455,7 @@
     "default-programs": "Standardprogramme",
     "detect-system-proxy": "Systemproxy erkennen",
     "proxy-detected-success": "Proxy aus Systemeinstellungen erkannt",
-    "proxy-system-not-detected": "Kein System-Proxy erkannt",
+    "proxy-system-not-detected": "Kein System-Proxy erkannt. Gelesen wird nur die Systemeinstellung; die eingegebene Adresse bleibt unverändert",
     "proxy-system-detect-failed": "Erkennung des System-Proxy fehlgeschlagen",
     "speed-schedule-enabled": "Zeitplan aktivieren",
     "schedule-from": "Von",

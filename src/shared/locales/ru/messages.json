@@ -455,7 +455,7 @@
     "default-programs": "Программы по умолчанию",
     "detect-system-proxy": "Обнаружить системный прокси",
     "proxy-detected-success": "Прокси обнаружен из настроек системы",
-    "proxy-system-not-detected": "Системный прокси не обнаружен",
+    "proxy-system-not-detected": "Системный прокси не обнаружен. Проверяется только настройка системы; введённый адрес не затрагивается",
     "proxy-system-detect-failed": "Не удалось обнаружить системный прокси",
     "speed-schedule-enabled": "Включить расписание",
     "schedule-from": "С",

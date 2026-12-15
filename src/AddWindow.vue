@@ -79,8 +79,9 @@ const unlisteners: UnlistenFn[] = []
 let closing = false
 let presenting: Promise<void> | undefined
 const pendingInputs: AddWindowInputs[] = []
-// Put away after an earlier download; preferences may have changed since.
-let parked = false
+// Put away after an earlier download, or prepared ahead of the first one at
+// startup: preferences may have changed since, so the next batch reloads them.
+let parked = true
 
 // Window managers that force server-side decorations draw their own title bar (#533).
 const systemTitleBar = computed(() => isLinux.value && preferenceStore.config.systemTitleBar)

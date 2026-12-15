@@ -455,7 +455,7 @@
     "default-programs": "Default programs",
     "detect-system-proxy": "System Proxy Detect करें",
     "proxy-detected-success": "System settings से proxy मिला",
-    "proxy-system-not-detected": "कोई system proxy नहीं मिला",
+    "proxy-system-not-detected": "कोई system proxy नहीं मिला। यह केवल system setting पढ़ता है; आपके द्वारा डाला गया पता प्रभावित नहीं होता",
     "proxy-system-detect-failed": "System proxy detect नहीं हुआ",
     "speed-schedule-enabled": "Speed Schedule चालू करें",
     "schedule-from": "से",

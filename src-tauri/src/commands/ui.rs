@@ -168,6 +168,7 @@ pub fn float_window_open_main(app: AppHandle) {
 /// next tick.
 #[tauri::command]
 pub fn float_window_ready(app: AppHandle) {
+    crate::services::float_window::resend();
     crate::services::pump::wake(&app);
 }
 
