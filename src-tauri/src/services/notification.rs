@@ -496,7 +496,7 @@ async fn send_platform_notification(
 fn open_target(app: &tauri::AppHandle, target: &NotificationTarget) {
     match target {
         NotificationTarget::Reveal(path) if path.exists() => {
-            match crate::commands::show_item_in_dir(path.to_string_lossy().into_owned()) {
+            match crate::commands::show_item_in_dir_blocking(&path.to_string_lossy()) {
                 Ok(()) => return,
                 Err(error) => log::warn!("notification:reveal-failed error={error}"),
             }

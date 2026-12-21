@@ -458,8 +458,15 @@ pub(crate) fn normalize_path(raw: &str) -> String {
 /// Delegates to `tauri_plugin_opener::reveal_item_in_dir` (no UNC bug on these
 /// platforms — macOS uses `NSWorkspace`, Linux uses D-Bus FileManager1).
 #[tauri::command]
-pub fn show_item_in_dir(path: String) -> Result<(), AppError> {
-    let normalized = normalize_path(&path);
+pub async fn show_item_in_dir(path: String) -> Result<(), AppError> {
+    // A third-party file manager can block the shell call for several seconds.
+    tauri::async_runtime::spawn_blocking(move || show_item_in_dir_blocking(&path))
+        .await
+        .map_err(|error| AppError::Io(error.to_string()))?
+}
+
+pub(crate) fn show_item_in_dir_blocking(path: &str) -> Result<(), AppError> {
+    let normalized = normalize_path(path);
     log::debug!("show_item_in_dir: original={path:?} normalized={normalized:?}");
     reveal_in_explorer(&normalized)
 }
@@ -481,7 +488,7 @@ fn reveal_in_explorer(path: &str) -> Result<(), AppError> {
     use std::path::PathBuf;
     use windows_sys::Win32::{
         Foundation::ERROR_FILE_NOT_FOUND,
-        System::Com::CoInitializeEx,
+        System::Com::{CoInitializeEx, CoUninitialize},
         UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems},
     };
 
@@ -522,8 +529,18 @@ fn reveal_in_explorer(path: &str) -> Result<(), AppError> {
     let file_wide = to_wide(fixed.to_string_lossy().as_ref());
 
     unsafe {
-        // Initialize COM (required for Shell APIs, idempotent).
-        let _ = CoInitializeEx(std::ptr::null(), 0);
+        // Balance successful COM initialization on reused workers, including early returns.
+        struct ComGuard;
+        impl Drop for ComGuard {
+            fn drop(&mut self) {
+                unsafe { CoUninitialize() }
+            }
+        }
+        let _com = if CoInitializeEx(std::ptr::null(), 0) >= 0 {
+            Some(ComGuard)
+        } else {
+            None
+        };
 
         // Convert parent directory to ITEMIDLIST.
         let parent_pidl = ILCreateFromPathW(parent_wide.as_ptr());

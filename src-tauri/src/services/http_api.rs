@@ -525,12 +525,11 @@ async fn handle_task_reveal(
             let folder = std::path::PathBuf::from(&task.dir);
             let target = [output, folder].into_iter().find(|path| path.exists());
             match target {
-                Some(path) => tauri::async_runtime::spawn_blocking(move || {
+                Some(path) => {
                     crate::commands::show_item_in_dir(path.to_string_lossy().into_owned())
-                })
-                .await
-                .map_err(|error| error.to_string())
-                .and_then(|result| result.map_err(|error| error.to_string())),
+                        .await
+                        .map_err(|error| error.to_string())
+                }
                 None => Err("The download is no longer on disk".to_string()),
             }
         }
