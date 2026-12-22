@@ -89,7 +89,7 @@
     "offline": "GitHubのオフラインパッケージ"
   },
   "engine": {
-    "description": "{aria2Next}はRayburstを支えるオープンソースのエンジンです。aria2を積極的にメンテナンスし、本家で長年残っていた数多くの不具合を修正して、初めてED2Kに対応しました。HTTP、HTTPS、SFTP、Metalink、ED2K、BitTorrentを、コマンドラインやJSON-RPC経由で利用できます。",
+    "description": "{aria2Next}はRayburstを支えるオープンソースのエンジンです。aria2を積極的にメンテナンスし、本家で長年残っていた数多くの不具合を修正して、ED2Kにも初対応しています。HTTP、HTTPS、SFTP、Metalink、ED2K、BitTorrentを、コマンドラインやJSON-RPC経由で利用できます。",
     "media": "HLSとDASHにもネイティブ対応。トラックを選び、ライブ配信を録画し、再エンコードなしでMP4やMKVに保存します。",
     "over": "搭載エンジン",
     "tag": "次世代のaria2を再定義",
@@ -110,7 +110,7 @@
     "open": "最後の一行まで、オープン",
     "openSub": "MITライセンス。すべてのコードがGitHubにあります。",
     "pick": "必要なものだけ",
-    "pickSub": "トレントやマグネットリンク内のファイルや、ストリームのトラックを開始前に選択できます。それ以外のデータはダウンロードされません。"
+    "pickSub": "トレントやマグネットリンク内のファイル、およびストリームのトラックを開始前に選択できます。それ以外のデータはダウンロードされません。"
   },
   "dl": {
     "title": "Rayburstを手に入れる",
@@ -136,7 +136,7 @@
     "connectSub": "ブラウザで見つけたものを、そのままRayburstへ送ります。",
     "engineSub": "単体で使えるエンジン。CLI、JSON-RPC、Dockerイメージに対応。",
     "sponsor": "この光を灯し続けるために",
-    "sponsorSub": "Rayburstは無料のオープンソースです。あなたの支援が開発を前へ進めます。"
+    "sponsorSub": "Rayburstは無料のオープンソースです。ご支援が開発を前へ進めます。"
   },
   "footer": {
     "built": "使用技術",
@@ -236,7 +236,7 @@
     "end": "終了位置（0：最後まで）",
     "cancel": "キャンセル",
     "download": "ダウンロード",
-    "submitted": "Rayburstにダウンロードを作成しました。"
+    "submitted": "Rayburstにダウンロードを追加しました。"
   },
   "film": {
     "watch": "動画を見る",
