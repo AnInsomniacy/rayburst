@@ -448,10 +448,13 @@ pub async fn process_lifecycle_task(
         return Ok(());
     }
 
-    if let Some(engine) = app.try_state::<super::tasks::TaskServiceState>() {
+    let engine_state = app.try_state::<super::tasks::TaskServiceState>();
+    if let Some(engine) = &engine_state {
+        if engine.0.tasks.is_fetch(task) {
+            return Ok(());
+        }
         super::notification::notify_started_tasks(app, &engine.0, std::slice::from_ref(task)).await;
     }
-    let engine_state = app.try_state::<super::tasks::TaskServiceState>();
     let _mutation = if let Some(engine) = &engine_state {
         Some(engine.0.mutation.lock().await)
     } else {

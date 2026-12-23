@@ -8,6 +8,8 @@ use tokio::sync::RwLock;
 
 #[derive(Default)]
 pub struct TaskPolicy {
+    // Unlike in-memory GIDs, the private download directory survives a session restore.
+    pub(crate) fetch_root: Option<String>,
     internal: RwLock<HashSet<String>>,
     automatic: RwLock<HashSet<String>>,
     pending_starts: RwLock<HashSet<String>>,
@@ -81,9 +83,14 @@ impl TaskPolicy {
     pub async fn is_internal(&self, gid: &str) -> bool {
         self.internal.read().await.contains(gid)
     }
+    pub fn is_fetch(&self, task: &Aria2Task) -> bool {
+        self.fetch_root
+            .as_deref()
+            .is_some_and(|root| crate::services::engine_fetch::is_under(&task.dir, root))
+    }
     pub async fn visible_tasks(&self, mut tasks: Vec<Aria2Task>) -> Vec<Aria2Task> {
         let gids = self.internal.read().await;
-        tasks.retain(|task| !gids.contains(&task.gid));
+        tasks.retain(|task| !gids.contains(&task.gid) && !self.is_fetch(task));
         // A deleted task stays out of the list while the engine still stops it.
         {
             let deleted = self.deleted.lock().expect("task deletion state poisoned");
@@ -94,5 +101,33 @@ impl TaskPolicy {
             task.selection_managed = automatic.contains(&task.gid);
         }
         tasks
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn restored_fetches_stay_out_of_snapshots_and_stopped_reconciliation() {
+        let policy = TaskPolicy {
+            fetch_root: Some("/cache/app/engine-fetch".into()),
+            ..Default::default()
+        };
+        let task = |gid: &str, status: &str, root: &str| Aria2Task {
+            gid: gid.into(),
+            status: status.into(),
+            dir: format!("{root}/{gid}"),
+            ..Default::default()
+        };
+        let tasks = vec![
+            task("a", "error", "/cache/app/engine-fetch"),
+            task("b", "active", "/cache/app/engine-fetch"),
+            task("c", "complete", "/cache/app/engine-fetch"),
+            task("d", "error", "/downloads/engine-fetch"),
+        ];
+        let visible = policy.visible_tasks(tasks).await;
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].gid, "d");
     }
 }

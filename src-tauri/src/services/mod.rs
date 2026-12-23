@@ -175,8 +175,6 @@ pub async fn on_engine_ready(app: &tauri::AppHandle) -> Result<(), AppError> {
     // 5–6. Stop old services, spawn fresh ones.
     // On first start the handles are None; on restart they hold the old handles.
     spawn_background_services(app).await;
-    // Fetches an earlier run left behind; running ones are kept.
-    engine_fetch::purge_stale(app).await;
 
     Ok(())
 }
@@ -191,6 +189,8 @@ async fn spawn_background_services(app: &tauri::AppHandle) {
         return;
     };
     stop_engine_services(app).await;
+    // Remove restored fetches before the pump and WebSocket history reconciliation start.
+    engine_fetch::purge_stale(app, &aria2).await;
 
     if let Some(pump) = app.try_state::<std::sync::Arc<pump::Pump>>() {
         pump.start(app.clone(), aria2.clone());
