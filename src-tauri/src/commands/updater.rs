@@ -328,15 +328,15 @@ async fn resolve_update(
     let mut current_version: Option<String> = None;
     let mut updates: Vec<(CandidateVersion, tauri_plugin_updater::Update)> = Vec::new();
     let channels = candidate_channels_for_policy(requested_policy);
-    // Channels are independent; check them together.
-    let results = futures_util::future::try_join_all(
+    // A failed channel must not drop the other fetch before it removes its engine result.
+    let results = futures_util::future::join_all(
         channels
             .iter()
             .map(|channel| check_release_channel(app, *channel, proxy)),
     )
-    .await?;
+    .await;
     for (channel, update) in channels.into_iter().zip(results) {
-        let Some(update) = update else {
+        let Some(update) = update? else {
             continue;
         };
         current_version.get_or_insert_with(|| update.current_version.clone());

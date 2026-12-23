@@ -339,10 +339,11 @@ fn setup_app(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
 
     // Aria2 JSON-RPC client — starts with default credentials, updated
     // after engine start via TaskService::update_credentials().
-    let aria2_state = services::tasks::TaskServiceState(std::sync::Arc::new(
-        services::tasks::TaskService::new(DEFAULT_RPC_PORT, String::new()),
-    ));
-    app.manage(aria2_state);
+    let mut aria2 = services::tasks::TaskService::new(DEFAULT_RPC_PORT, String::new());
+    aria2.tasks.fetch_root = services::engine_fetch::cache_root(handle);
+    app.manage(services::tasks::TaskServiceState(std::sync::Arc::new(
+        aria2,
+    )));
 
     // Runtime config cache — refreshed by frontend after each config save.
     app.manage(services::config::RuntimeConfigState::new());

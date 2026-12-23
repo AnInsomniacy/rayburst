@@ -140,7 +140,10 @@ impl TaskService {
         Ok(tasks)
     }
 
-    async fn raw_task_snapshot(&self, include_stopped: bool) -> Result<Vec<Aria2Task>, AppError> {
+    pub(super) async fn raw_task_snapshot(
+        &self,
+        include_stopped: bool,
+    ) -> Result<Vec<Aria2Task>, AppError> {
         Ok(self.raw_snapshot(include_stopped).await?.1)
     }
 
@@ -289,7 +292,7 @@ impl TaskService {
         let mut resumable_gids = Vec::new();
         let mut blocked = 0;
         for task in paused_tasks {
-            if self.tasks.is_internal(&task.gid).await {
+            if self.tasks.is_fetch(&task) || self.tasks.is_internal(&task.gid).await {
                 blocked += 1;
                 continue;
             }

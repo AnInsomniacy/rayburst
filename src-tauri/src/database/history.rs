@@ -192,6 +192,28 @@ impl Database {
         Ok(())
     }
 
+    /// Older versions could reconcile a restored engine fetch before removing its result.
+    pub(crate) async fn remove_fetch_records(&self, root: &str) -> Result<(), AppError> {
+        let mut conn = self.connection().await?;
+        let transaction = conn.transaction()?;
+        {
+            let mut statement = transaction.prepare(
+                "DELETE FROM download_history
+                 WHERE replace(dir, '\\', '/') = ?1 || '/' || gid
+                 RETURNING gid",
+            )?;
+            let mut rows = statement.query([root.replace('\\', "/")])?;
+            while let Some(row) = rows.next()? {
+                transaction.execute(
+                    "DELETE FROM task_birth WHERE gid=?1",
+                    [row.get::<_, String>(0)?],
+                )?;
+            }
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
     /// Remove every persisted record owned by a deleted task.
     pub async fn remove_task_records(&self, gid: &str) -> Result<(), AppError> {
         let mut conn = self.connection().await?;
@@ -529,6 +551,31 @@ mod tests {
         let records = db.get_records(None).await.unwrap();
         assert_eq!(records.len(), 1);
         assert_eq!(records[0].gid, "g2");
+    }
+
+    #[tokio::test]
+    async fn stale_fetch_cleanup_preserves_user_errors_and_their_births() {
+        let db = Database::open_in_memory().unwrap();
+        let root = "/cache/app/engine-fetch";
+        for (gid, dir) in [
+            ("a", "/cache/app/engine-fetch/a"),
+            ("b", "/downloads/engine-fetch/b"),
+            ("c", "/cache/app/engine-fetch-other/c"),
+        ] {
+            let mut record = make_record(gid, "body", "error");
+            record.dir = Some(dir.into());
+            db.add_record(&record).await.unwrap();
+            db.record_task_birth(gid, "2025-01-01T00:00:00Z")
+                .await
+                .unwrap();
+        }
+        db.remove_fetch_records(root).await.unwrap();
+        assert!(!db.contains_record("a").await.unwrap());
+        assert!(db.get_task_birth("a").await.unwrap().is_none());
+        for gid in ["b", "c"] {
+            assert!(db.contains_record(gid).await.unwrap());
+            assert!(db.get_task_birth(gid).await.unwrap().is_some());
+        }
     }
 
     #[tokio::test]

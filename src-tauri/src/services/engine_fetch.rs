@@ -13,7 +13,7 @@
 use crate::engine::EngineState;
 use crate::error::AppError;
 use crate::services::tasks::{TaskService, TaskServiceState};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
 
@@ -90,8 +90,10 @@ pub async fn fetch_with(
         ));
     }
     if let Some(engine) = running_engine(app) {
-        let root = cache_root(app)?;
-        match via_engine(&engine, &root, request, progress, cancelled).await {
+        let Some(root) = engine.tasks.fetch_root.as_deref() else {
+            return direct(request, progress, cancelled).await;
+        };
+        match via_engine(&engine, Path::new(root), request, progress, cancelled).await {
             Ok(Fetched::Body(bytes)) => return Ok(bytes),
             Ok(Fetched::Unavailable(reason)) => {
                 log::info!("engine_fetch: direct request reason={reason}");
@@ -113,11 +115,11 @@ fn running_engine(app: &AppHandle) -> Option<std::sync::Arc<TaskService>> {
         .map(|state| state.0.clone())
 }
 
-fn cache_root(app: &AppHandle) -> Result<PathBuf, AppError> {
+pub(crate) fn cache_root(app: &AppHandle) -> Option<String> {
     app.path()
         .app_cache_dir()
-        .map(|dir| dir.join(CACHE_DIR))
-        .map_err(|error| AppError::Io(format!("Failed to resolve cache directory: {error}")))
+        .ok()
+        .map(|dir| crate::engine::path_to_safe_string(&dir.join(CACHE_DIR)))
 }
 
 fn new_gid() -> String {
@@ -368,24 +370,34 @@ async fn direct(
     Ok(body)
 }
 
-/// Removes fetches left behind by an earlier run: the engine restores a task
-/// that was still running when the application quit, and its directory stays.
-pub async fn purge_stale(app: &AppHandle) {
-    let (Some(engine), Ok(root)) = (running_engine(app), cache_root(app)) else {
+/// The engine saves failures as well as unfinished tasks, even with force-save off.
+pub(super) async fn purge_stale(app: &AppHandle, engine: &TaskService) {
+    let Some(root) = engine.tasks.fetch_root.as_deref() else {
         return;
     };
-    let prefix = crate::engine::path_to_safe_string(&root);
-    match engine.tell_task_snapshot(true).await {
+    if let Some(db) = app.try_state::<crate::database::DatabaseState>() {
+        if let Err(error) = db.0.remove_fetch_records(root).await {
+            log::warn!("engine_fetch: stale history cleanup failed: {error}");
+        }
+    }
+    // User-facing snapshots already exclude these directories, including after a restart.
+    match engine.raw_task_snapshot(true).await {
         Ok(tasks) => {
-            for task in tasks.iter().filter(|task| is_under(&task.dir, &prefix)) {
-                let _ = engine.force_remove(&task.gid).await;
-                let _ = engine.remove_download_result(&task.gid).await;
-                log::info!("engine_fetch: removed stale task gid={}", task.gid);
+            for task in tasks.iter().filter(|task| engine.tasks.is_fetch(task)) {
+                if engine.tasks.is_internal(&task.gid).await {
+                    continue;
+                }
+                if matches!(task.status.as_str(), "active" | "waiting" | "paused") {
+                    let _ = engine.force_remove(&task.gid).await;
+                }
+                if !forget(engine, &task.gid).await {
+                    log::warn!("engine_fetch: could not remove stale task gid={}", task.gid);
+                }
             }
         }
         Err(error) => log::debug!("engine_fetch: stale task scan failed: {error}"),
     }
-    let Ok(entries) = std::fs::read_dir(&root) else {
+    let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
     let live = engine.tasks.internal_ids().await;
@@ -400,15 +412,15 @@ pub async fn purge_stale(app: &AppHandle) {
     }
 }
 
-fn is_under(dir: &str, root: &str) -> bool {
-    let normalize = |value: &str| {
-        value
-            .replace('\\', "/")
-            .trim_end_matches('/')
-            .to_lowercase()
-    };
-    let (dir, root) = (normalize(dir), normalize(root));
-    dir == root || dir.starts_with(&format!("{root}/"))
+pub(super) fn is_under(dir: &str, root: &str) -> bool {
+    let mut components = dir.split(['/', '\\']);
+    root.trim_end_matches(['/', '\\'])
+        .split(['/', '\\'])
+        .all(|part| {
+            components
+                .next()
+                .is_some_and(|s| s.eq_ignore_ascii_case(part))
+        })
 }
 
 #[cfg(test)]
