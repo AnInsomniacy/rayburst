@@ -42,4 +42,120 @@ describe('downloads preference contract', () => {
     expect(form.fileAllocation).toBe('prealloc')
     expect(buildDownloadsSystemConfig(form)).toMatchObject({ 'file-allocation': 'prealloc' })
   })
+
+  // #889: saving a new speed limit in Downloads must keep speedLimitEnabled
+  // consistent with the engine so the limit survives restarts.
+  it('enables speedLimitEnabled when saving a non-zero limit from disabled state', () => {
+    const previous = {
+      ...createDefaultAppConfig(),
+      speedLimitEnabled: false,
+      maxOverallDownloadLimit: '0',
+      maxOverallUploadLimit: '0',
+    }
+    const form = {
+      ...buildDownloadsForm(previous),
+      maxOverallDownloadLimit: '500K',
+    }
+
+    const stored = transformDownloadsForStore(form, previous)
+    expect(stored.maxOverallDownloadLimit).toBe('500K')
+    expect(stored.speedLimitEnabled).toBe(true)
+  })
+
+  it('enables speedLimitEnabled when updating a stored limit while disabled', () => {
+    const previous = {
+      ...createDefaultAppConfig(),
+      speedLimitEnabled: false,
+      maxOverallDownloadLimit: '10M',
+      maxOverallUploadLimit: '0',
+    }
+    const form = {
+      ...buildDownloadsForm(previous),
+      maxOverallDownloadLimit: '5M',
+    }
+
+    const stored = transformDownloadsForStore(form, previous)
+    expect(stored.speedLimitEnabled).toBe(true)
+  })
+
+  it('enables speedLimitEnabled for fractional limits such as 1.5M', () => {
+    const previous = {
+      ...createDefaultAppConfig(),
+      speedLimitEnabled: false,
+      maxOverallDownloadLimit: '0',
+      maxOverallUploadLimit: '0',
+    }
+    const form = {
+      ...buildDownloadsForm(previous),
+      maxOverallDownloadLimit: '1.5M',
+    }
+
+    const stored = transformDownloadsForStore(form, previous)
+    expect(stored.speedLimitEnabled).toBe(true)
+  })
+
+  it('disables speedLimitEnabled when clearing both limits to zero', () => {
+    const previous = {
+      ...createDefaultAppConfig(),
+      speedLimitEnabled: true,
+      maxOverallDownloadLimit: '10M',
+      maxOverallUploadLimit: '512K',
+    }
+    const form = {
+      ...buildDownloadsForm(previous),
+      maxOverallDownloadLimit: '0',
+      maxOverallUploadLimit: '0',
+    }
+
+    const stored = transformDownloadsForStore(form, previous)
+    expect(stored.speedLimitEnabled).toBe(false)
+  })
+
+  it('enables speedLimitEnabled when only the upload limit is set', () => {
+    const previous = {
+      ...createDefaultAppConfig(),
+      speedLimitEnabled: false,
+      maxOverallDownloadLimit: '0',
+      maxOverallUploadLimit: '0',
+    }
+    const form = {
+      ...buildDownloadsForm(previous),
+      maxOverallUploadLimit: '512K',
+    }
+
+    const stored = transformDownloadsForStore(form, previous)
+    expect(stored.speedLimitEnabled).toBe(true)
+  })
+
+  it('keeps speedLimitEnabled on when clearing download while upload stays limited', () => {
+    const previous = {
+      ...createDefaultAppConfig(),
+      speedLimitEnabled: true,
+      maxOverallDownloadLimit: '10M',
+      maxOverallUploadLimit: '512K',
+    }
+    const form = {
+      ...buildDownloadsForm(previous),
+      maxOverallDownloadLimit: '0',
+    }
+
+    const stored = transformDownloadsForStore(form, previous)
+    expect(stored.speedLimitEnabled).toBe(true)
+  })
+
+  it('preserves speedLimitEnabled when unrelated download settings are saved', () => {
+    const previous = {
+      ...createDefaultAppConfig(),
+      speedLimitEnabled: false,
+      maxOverallDownloadLimit: '10M',
+      maxOverallUploadLimit: '0',
+    }
+    const form = {
+      ...buildDownloadsForm(previous),
+      dir: '/other-downloads',
+    }
+
+    const stored = transformDownloadsForStore(form, previous)
+    expect(stored.speedLimitEnabled).toBe(false)
+  })
 })
