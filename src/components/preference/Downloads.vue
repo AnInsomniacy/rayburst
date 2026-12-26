@@ -1,18 +1,17 @@
 <script setup lang="ts">
 import { invoke } from '@tauri-apps/api/core'
 /** @fileoverview Downloads preference tab: paths, speed and concurrency, retries, media, task actions, sharing, automation, cleanup. */
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { speedUnitOptions as speedUnits } from '@shared/utils/format'
 import { useI18n } from 'vue-i18n'
 import { usePreferenceStore } from '@/stores/preference'
 import { usePreferenceForm } from '@/composables/usePreferenceForm'
 import { usePreferenceNumericValidation } from '@/composables/usePreferenceNumericValidation'
 import { open as openDialog } from '@tauri-apps/plugin-dialog'
-import { extractSpeedUnit } from '@shared/utils'
 import { logger } from '@shared/logger'
 import { getErrorMessage } from '@shared/utils/errorMessage'
 import { resolveUserVisibleDownloadDir } from '@shared/utils/userVisibleDirectory'
-import { toggleSpeedLimit } from '@/composables/useSpeedLimiter'
+import { buildSpeedLimitString, parseSpeedLimitValue, toggleSpeedLimit } from '@/composables/useSpeedLimiter'
 import { changeGlobalOption, isEngineReady } from '@/api/aria2'
 import { FILE_ALLOCATION_OPTIONS, INCOMPLETE_SUFFIX, SCHEDULE_DAY } from '@shared/constants'
 import { useAppMessage } from '@/composables/useAppMessage'
@@ -83,10 +82,10 @@ function buildForm() {
   return buildDownloadsForm(preferenceStore.config, defaultDownloadDir.value)
 }
 
-const { form, isDirty, handleSave, handleReset, resetSnapshot, commitInstant } = usePreferenceForm({
+const { form, isDirty, handleSave, handleReset, resetSnapshot, patchSnapshot, commitInstant } = usePreferenceForm({
   buildForm,
   buildSystemConfig: buildDownloadsSystemConfig,
-  transformForStore: transformDownloadsForStore,
+  transformForStore: (f) => transformDownloadsForStore(f, preferenceStore.config),
   beforeSave: async (f) => {
     try {
       await invoke('validate_file_categories', { categories: f.fileCategories, baseDir: f.dir })
@@ -172,34 +171,36 @@ const numericFieldsValid = computed(
       !fieldProps(form.value.completedRecordRetentionDays, { min: 1, max: 3650, integer: true }).validationStatus),
 )
 
-function parseSpeedLimit(value: unknown) {
-  const str = String(value || '0')
-  const num = parseInt(str, 10) || 0
-  const unit = extractSpeedUnit(str) || 'K'
-  return { num, unit }
-}
-
-function buildSpeedLimit(value: number, unit: string): string {
-  return value > 0 ? `${value}${unit}` : '0'
+function syncSpeedInputs() {
+  const ul = parseSpeedLimitValue(form.value.maxOverallUploadLimit)
+  if (ul.num !== uploadSpeedValue.value || (ul.num > 0 && ul.unit !== uploadUnit.value)) {
+    uploadSpeedValue.value = ul.num
+    uploadUnit.value = ul.unit
+  }
+  const dl = parseSpeedLimitValue(form.value.maxOverallDownloadLimit)
+  if (dl.num !== downloadSpeedValue.value || (dl.num > 0 && dl.unit !== downloadUnit.value)) {
+    downloadSpeedValue.value = dl.num
+    downloadUnit.value = dl.unit
+  }
 }
 
 function handleUploadUnitChange(val: string) {
   uploadUnit.value = val
-  form.value.maxOverallUploadLimit = buildSpeedLimit(uploadSpeedValue.value, val)
+  form.value.maxOverallUploadLimit = buildSpeedLimitString(uploadSpeedValue.value, val)
 }
 function handleDownloadUnitChange(val: string) {
   downloadUnit.value = val
-  form.value.maxOverallDownloadLimit = buildSpeedLimit(downloadSpeedValue.value, val)
+  form.value.maxOverallDownloadLimit = buildSpeedLimitString(downloadSpeedValue.value, val)
 }
 function handleUploadValueChange(val: number | null) {
   const v = val || 0
   uploadSpeedValue.value = v
-  form.value.maxOverallUploadLimit = buildSpeedLimit(v, uploadUnit.value)
+  form.value.maxOverallUploadLimit = buildSpeedLimitString(v, uploadUnit.value)
 }
 function handleDownloadValueChange(val: number | null) {
   const v = val || 0
   downloadSpeedValue.value = v
-  form.value.maxOverallDownloadLimit = buildSpeedLimit(v, downloadUnit.value)
+  form.value.maxOverallDownloadLimit = buildSpeedLimitString(v, downloadUnit.value)
 }
 
 // ── File categories ─────────────────────────────────────────────────
@@ -247,8 +248,11 @@ async function handleSpeedLimitToggle() {
 
 async function handleScheduleToggle(enabled: boolean) {
   try {
-    await preferenceStore.updateAndSave({ speedScheduleEnabled: enabled })
-    message.success(t(enabled ? 'app.schedule-enabled' : 'app.schedule-disabled'))
+    const saved = await commitInstant({ speedScheduleEnabled: enabled }, () =>
+      preferenceStore.updateAndSave({ speedScheduleEnabled: enabled }),
+    )
+    if (saved) message.success(t(enabled ? 'app.schedule-enabled' : 'app.schedule-disabled'))
+    else message.error(t('preferences.save-fail-message'))
   } catch (e) {
     logger.error('Downloads.scheduleToggle', e)
   }
@@ -259,13 +263,23 @@ function loadForm() {
   completedRecordRetentionMode.value = getCompletedRecordRetentionSelectValue(
     Number(form.value.completedRecordRetentionDays),
   )
-  const ul = parseSpeedLimit(form.value.maxOverallUploadLimit)
-  uploadSpeedValue.value = ul.num
-  uploadUnit.value = ul.unit
-  const dl = parseSpeedLimit(form.value.maxOverallDownloadLimit)
-  downloadSpeedValue.value = dl.num
-  downloadUnit.value = dl.unit
+  syncSpeedInputs()
 }
+
+// Keep numeric/unit inputs aligned with form resets and external updates (e.g. Speedometer popover).
+watch(() => [form.value.maxOverallDownloadLimit, form.value.maxOverallUploadLimit], syncSpeedInputs)
+watch(
+  () => [preferenceStore.config.maxOverallDownloadLimit, preferenceStore.config.maxOverallUploadLimit],
+  ([dl, ul]) => {
+    if (isDirty.value) return
+    const nextDl = String(dl ?? '0')
+    const nextUl = String(ul ?? '0')
+    if (form.value.maxOverallDownloadLimit === nextDl && form.value.maxOverallUploadLimit === nextUl) return
+    form.value.maxOverallDownloadLimit = nextDl
+    form.value.maxOverallUploadLimit = nextUl
+    patchSnapshot({ maxOverallDownloadLimit: nextDl, maxOverallUploadLimit: nextUl })
+  },
+)
 
 onMounted(async () => {
   try {

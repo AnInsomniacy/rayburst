@@ -23,5 +23,9 @@ pub async fn refresh_runtime_config(app: tauri::AppHandle) -> Result<(), AppErro
         .await
         .map_err(AppError::Store)?;
 
+    if let Some(scheduler) = app.try_state::<crate::services::speed::SpeedSchedulerState>() {
+        scheduler.notify_config_changed().await;
+    }
+
     Ok(())
 }

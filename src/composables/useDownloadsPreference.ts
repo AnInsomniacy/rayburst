@@ -8,6 +8,7 @@
 import type { AppConfig, FileCategory, FileDeletionMode } from '@shared/types'
 import { DEFAULT_APP_CONFIG as D, buildDefaultCategories, COMPLETED_RECORD_RETENTION_OPTIONS } from '@shared/constants'
 import { normalizeFileCategory } from '@shared/utils/fileCategory'
+import { parseSpeedLimitValue } from '@/composables/useSpeedLimiter'
 
 // ── Types ───────────────────────────────────────────────────────────
 
@@ -132,14 +133,40 @@ export function buildDownloadsSystemConfig(f: DownloadsForm): Record<string, str
 }
 
 /**
- * Transforms the downloads form for store persistence.
- * Handles the fileCategories auto-populate guard.
+ * Keeps `speedLimitEnabled` aligned with edited speed-limit values so limits
+ * saved in Downloads stay active across restarts (and clearing both disables it),
+ * matching `applyCustomLimit` in `useSpeedLimiter.ts` (#889).
  */
-export function transformDownloadsForStore(f: DownloadsForm): Partial<AppConfig> {
+export function resolveSavedSpeedLimitEnabled(
+  next: Pick<AppConfig, 'maxOverallDownloadLimit' | 'maxOverallUploadLimit'>,
+  previous: Pick<AppConfig, 'maxOverallDownloadLimit' | 'maxOverallUploadLimit' | 'speedLimitEnabled'>,
+): boolean {
+  const changed =
+    next.maxOverallDownloadLimit !== previous.maxOverallDownloadLimit ||
+    next.maxOverallUploadLimit !== previous.maxOverallUploadLimit
+  if (!changed) return previous.speedLimitEnabled
+  return (
+    parseSpeedLimitValue(next.maxOverallDownloadLimit).num > 0 ||
+    parseSpeedLimitValue(next.maxOverallUploadLimit).num > 0
+  )
+}
+
+/**
+ * Transforms the downloads form for store persistence.
+ * Handles the fileCategories auto-populate guard and speedLimitEnabled sync.
+ */
+export function transformDownloadsForStore(
+  f: DownloadsForm,
+  previous?: Pick<AppConfig, 'maxOverallDownloadLimit' | 'maxOverallUploadLimit' | 'speedLimitEnabled'>,
+): Partial<AppConfig> {
   const data = { ...f } as Partial<AppConfig> & Record<string, unknown>
   delete data.sharingMode
   data.keepSharing = f.sharingMode === 'manual-stop'
   data.stopSharingWhenDone = f.sharingMode === 'stop-when-done'
+
+  if (previous) {
+    data.speedLimitEnabled = resolveSavedSpeedLimitEnabled(f, previous)
+  }
 
   // Guard: auto-populate default categories when classification is enabled but
   // the categories array is empty (edge case from GitHub issue #229).
