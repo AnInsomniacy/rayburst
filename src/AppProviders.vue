@@ -51,6 +51,7 @@ import {
 import { useTheme } from './composables/useTheme'
 import { useReducedMotionClass } from './composables/useReducedMotion'
 import { useInterfaceScale } from './composables/useInterfaceScale'
+import { useIconMasks } from './composables/useIconMasks'
 import { usePreferenceStore } from './stores/preference'
 import { setIecSizeUnits } from '@shared/utils/format'
 import { isSupportedLocale, type SupportedLocale } from '@shared/localeCatalog'
@@ -64,6 +65,8 @@ provide(APP_COLOR_TOKENS_KEY, colorTokens)
 useReducedMotionClass()
 useInterfaceScale()
 const preferenceStore = usePreferenceStore()
+// WebKitGTK selects its rendering path at process startup.
+if (preferenceStore.config.hardwareRendering) useIconMasks()
 watchEffect(() => setIecSizeUnits(preferenceStore.config.iecSizeUnits))
 
 const theme = computed(() => (isDark.value ? darkTheme : null))

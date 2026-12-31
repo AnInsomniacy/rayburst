@@ -572,9 +572,17 @@ function selectBatchAction(key: string | number) {
     <span key="add" class="toolbar-action"
       ><MTooltip>
         <template #trigger>
-          <NButton type="primary" circle size="small" :aria-label="t('task.new-task')" @click="showAddTask">
+          <NButton
+            class="smooth-circle-icon"
+            type="primary"
+            circle
+            :bordered="false"
+            size="small"
+            :aria-label="t('task.new-task')"
+            @click="showAddTask"
+          >
             <template #icon>
-              <NIcon><AddOutline /></NIcon>
+              <NIcon data-native-icon><AddOutline /></NIcon>
             </template>
           </NButton>
         </template>
@@ -589,7 +597,7 @@ function selectBatchAction(key: string | number) {
         :value="currentSort.field"
         @select="selectSort"
       >
-        <NButton quaternary circle size="small" :aria-label="t('task.sort-by')">
+        <NButton class="smooth-circle-icon" quaternary circle size="small" :aria-label="t('task.sort-by')">
           <template #icon
             ><NIcon><SwapVerticalOutline /></NIcon
           ></template>
@@ -599,6 +607,7 @@ function selectBatchAction(key: string | number) {
       ><MTooltip>
         <template #trigger>
           <NButton
+            class="smooth-circle-icon"
             quaternary
             circle
             size="small"
@@ -622,6 +631,7 @@ function selectBatchAction(key: string | number) {
       <MTooltip>
         <template #trigger>
           <NButton
+            class="smooth-circle-icon"
             quaternary
             circle
             size="small"
@@ -652,6 +662,11 @@ function selectBatchAction(key: string | number) {
 .toolbar-action {
   display: inline-flex;
   flex-shrink: 0;
+}
+/* Let the mask draw the entire edge instead of clipping it a second time. */
+.task-actions .smooth-circle-icon {
+  border-radius: 0;
+  mask-image: radial-gradient(circle closest-side, #000 calc(100% - 0.25px), transparent calc(100% + 0.5px));
 }
 .checked-count {
   align-items: center;

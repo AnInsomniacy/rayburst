@@ -81,7 +81,14 @@ function remove(index: number) {
         :aria-label="t('preferences.site-rule-proxy')"
         @update:value="(proxy: SiteRule['proxy']) => update(index, { proxy })"
       />
-      <NButton quaternary circle size="small" :aria-label="t('app.delete')" @click="remove(index)">
+      <NButton
+        class="smooth-circle-icon"
+        quaternary
+        circle
+        size="small"
+        :aria-label="t('app.delete')"
+        @click="remove(index)"
+      >
         <template #icon>
           <NIcon><TrashOutline /></NIcon>
         </template>

@@ -233,6 +233,7 @@ onBeforeUnmount(() => {
           <div class="panel-row-head">
             <span class="panel-row-name" :title="getTaskName(task)">{{ getTaskName(task) }}</span>
             <NButton
+              class="smooth-circle-icon"
               quaternary
               circle
               size="tiny"
@@ -264,7 +265,7 @@ onBeforeUnmount(() => {
         <div class="panel-empty-actions">
           <NButton size="small" secondary @click="newTask">
             <template #icon
-              ><NIcon><AddOutline /></NIcon
+              ><NIcon data-native-icon><AddOutline /></NIcon
             ></template>
             {{ t('task.new-task') }}
           </NButton>

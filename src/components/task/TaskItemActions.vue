@@ -331,7 +331,6 @@ function onAction(event: string) {
   justify-content: center;
   width: var(--task-action-icon-size);
   height: var(--task-action-icon-size);
-  transform: scale(1);
   transform-origin: center;
   transition: transform 0.18s cubic-bezier(0.05, 0.7, 0.1, 1);
 }
