@@ -1,6 +1,7 @@
 /** @fileoverview Rasterize monochrome icons at four samples per axis, caching alpha independently of color. */
 const SCALE = 4
 const CACHE_LIMIT = 256
+type MaskMode = 'default' | 'toolbar'
 
 // Score all four subpixel origins per axis in one pass. A stroke split across
 // neighboring pixels has more partially covered pixels than an aligned stroke.
@@ -29,9 +30,26 @@ function bestOrigin(source: Uint8ClampedArray, size: number, vertical: boolean) 
   return best >= SCALE / 2 ? best - SCALE : best
 }
 
-export function averageAlpha(source: Uint8ClampedArray, output: Uint8ClampedArray, size: number) {
-  const dx = bestOrigin(source, size, false)
-  const dy = bestOrigin(source, size, true)
+// Snap the slot center consistently across glyphs, unless that would clip the bottom edge.
+function toolbarOriginY(source: Uint8ClampedArray, pixels: number) {
+  const center = pixels / 2
+  const shift = Math.round((Math.ceil(center) - center) * SCALE)
+  const stride = Math.ceil(pixels) * SCALE * 4
+  for (let i = source.length - shift * stride + 3; i < source.length; i += 4) {
+    if (source[i]) return 0
+  }
+  return -shift
+}
+
+export function averageAlpha(
+  source: Uint8ClampedArray,
+  output: Uint8ClampedArray,
+  pixels: number,
+  mode: MaskMode = 'default',
+) {
+  const size = Math.ceil(pixels)
+  const dx = mode === 'toolbar' ? 0 : bestOrigin(source, size, false)
+  const dy = mode === 'toolbar' ? toolbarOriginY(source, pixels) : bestOrigin(source, size, true)
   const width = size * SCALE
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
@@ -103,13 +121,13 @@ export function compensateStrokes(vector: SVGSVGElement, pixels: number) {
   }
 }
 
-async function rasterize(svg: SVGSVGElement, pixels: number): Promise<string> {
+async function rasterize(svg: SVGSVGElement, pixels: number, mode: MaskMode): Promise<string> {
   const size = Math.ceil(pixels)
   const image = new Image()
   const vector = svg.cloneNode(true)
   if (!(vector instanceof SVGSVGElement)) throw new Error('Expected an SVG icon')
-  const hasStrokes = svg.querySelector('[stroke]:not([stroke="none"])') !== null
-  if (hasStrokes) compensateStrokes(vector, pixels)
+  const hint = mode === 'default' && svg.querySelector('[stroke]:not([stroke="none"])') !== null
+  if (hint) compensateStrokes(vector, pixels)
   vector.setAttribute('width', String(pixels * SCALE))
   vector.setAttribute('height', String(pixels * SCALE))
   const xml = new XMLSerializer().serializeToString(vector)
@@ -124,20 +142,20 @@ async function rasterize(svg: SVGSVGElement, pixels: number): Promise<string> {
   const source = context.getImageData(0, 0, canvas.width, canvas.height)
   canvas.width = canvas.height = size
   const mask = context.createImageData(size, size)
-  averageAlpha(source.data, mask.data, size)
-  if (hasStrokes) hintStrokes(mask.data, size)
+  averageAlpha(source.data, mask.data, pixels, mode)
+  if (hint) hintStrokes(mask.data, size)
   context.putImageData(mask, 0, 0)
   return canvas.toDataURL()
 }
 
 export function createIconMaskCache() {
   const cache = new Map<string, Promise<string>>()
-  return (svg: SVGSVGElement, pixels: number) => {
-    const key = `${pixels}:${svg.outerHTML}`
+  return (svg: SVGSVGElement, pixels: number, mode: MaskMode = 'default') => {
+    const key = `${mode}:${pixels}:${svg.outerHTML}`
     let result = cache.get(key)
     if (result) cache.delete(key)
     else {
-      result = rasterize(svg, pixels).catch((error: unknown) => {
+      result = rasterize(svg, pixels, mode).catch((error: unknown) => {
         if (cache.get(key) === result) cache.delete(key)
         throw error
       })

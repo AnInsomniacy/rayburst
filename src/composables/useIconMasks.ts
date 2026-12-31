@@ -1,6 +1,6 @@
 /** @fileoverview Linux WebKitGTK antialiasing for monochrome Ionicons and Naive UI status icons. */
 import { onMounted, onScopeDispose, watch } from 'vue'
-import { useDevicePixelRatio } from '@vueuse/core'
+import { useDevicePixelRatio, useEventListener } from '@vueuse/core'
 import { logger } from '@shared/logger'
 import { createIconMaskCache } from '@shared/utils/iconMask'
 import { usePlatform } from './usePlatform'
@@ -16,6 +16,7 @@ const statusViewBoxes = new Set(['0 0 48 48', '0 0 28 28', '0 0 24 24'])
 export function useIconMasks() {
   if (!usePlatform().isLinux.value) return
   const { pixelRatio } = useDevicePixelRatio()
+  let currentRatio = window.devicePixelRatio || 1
   const getMask = createIconMaskCache()
   const pending = new WeakMap<HTMLElement, symbol>()
 
@@ -28,7 +29,7 @@ export function useIconMasks() {
 
   function render(icon: HTMLElement, width: number) {
     const svg = icon.firstElementChild
-    const ratio = pixelRatio.value
+    const ratio = currentRatio
     const pixels = width * ratio
     const viewBox = svg?.getAttribute('viewBox') ?? ''
     const supported = icon.classList.contains('n-base-icon') ? statusViewBoxes.has(viewBox) : viewBox === '0 0 512 512'
@@ -38,7 +39,8 @@ export function useIconMasks() {
     }
     const request = Symbol()
     pending.set(icon, request)
-    getMask(svg, pixels)
+    const mode = icon.closest('.linux-toolbar') ? 'toolbar' : 'default'
+    getMask(svg, pixels, mode)
       .then((mask) => {
         if (pending.get(icon) !== request || icon.firstElementChild !== svg || !icon.isConnected) return
         icon.style.setProperty('--icon-mask', `url(${mask})`)
@@ -81,7 +83,15 @@ export function useIconMasks() {
     scan(document.body)
     changes.observe(document.body, { childList: true, subtree: true })
   })
-  watch(pixelRatio, () => scan(document.body))
+  // WebKitGTK can resize the viewport on zoom without firing a resolution media query.
+  function syncScale() {
+    const ratio = window.devicePixelRatio || 1
+    if (ratio === currentRatio) return
+    currentRatio = ratio
+    scan(document.body)
+  }
+  watch(pixelRatio, syncScale)
+  useEventListener(window, 'resize', syncScale)
   onScopeDispose(() => {
     changes.disconnect()
     sizes.disconnect()

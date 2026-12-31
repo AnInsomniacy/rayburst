@@ -43,6 +43,11 @@ it('samples Naive UI status icons while leaving the loading animation live', asy
     const loading = document.querySelector('.n-message__icon--loading-type .n-base-icon')
     expect(loading).toBeTruthy()
     expect(loading?.hasAttribute('data-sampled')).toBe(false)
+
+    const icon = document.querySelector<HTMLElement>('.n-message__icon--success-type .n-base-icon')
+    vi.stubGlobal('devicePixelRatio', 1.125)
+    window.dispatchEvent(new Event('resize'))
+    await vi.waitFor(() => expect(icon?.style.getPropertyValue('--icon-mask-size')).toBe(`${23 / 1.125}px`))
   } finally {
     wrapper.unmount()
     vi.unstubAllGlobals()

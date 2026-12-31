@@ -78,19 +78,38 @@ it.each([0, 1, 2, 3])('aligns split strokes at subpixel phase %i while preservin
   expect(output.reduce((sum, value) => sum + value, 0)).toBe(7 * 255)
 })
 
-it('shares in-flight icon requests by geometry and pixel size, and retries after decode failure', async () => {
+it('centers a 22.5px toolbar glyph on a pixel boundary without clipping edge strokes', () => {
+  const source = new Uint8ClampedArray(92 * 92 * 4)
+  const output = new Uint8ClampedArray(23 * 23 * 4)
+  const row = (y: number) => output[(y * 23 + 10) * 4 + 3]
+  for (let y = 43; y < 47; y++) {
+    for (let x = 40; x < 44; x++) source[(y * 92 + x) * 4 + 3] = 255
+  }
+  averageAlpha(source, output, 22.5, 'toolbar')
+  expect([row(10), row(11), row(12)]).toEqual([0, 128, 128])
+
+  source[(89 * 92 + 40) * 4 + 3] = 255
+  averageAlpha(source, output, 22.5, 'toolbar')
+  expect(row(22)).toBe(16)
+})
+
+it('separates toolbar masks, shares identical requests and retries after decode failure', async () => {
   const mask = createIconMaskCache()
   const icon = () => document.createElementNS('http://www.w3.org/2000/svg', 'svg')
   const decode = vi.spyOn(HTMLImageElement.prototype, 'decode').mockRejectedValue(new Error('decode failed'))
   try {
     const first = mask(icon(), 22.5)
     expect(mask(icon(), 22.5)).toBe(first)
+    const toolbar = mask(icon(), 22.5, 'toolbar')
+    expect(toolbar).not.toBe(first)
+    expect(mask(icon(), 22.5, 'toolbar')).toBe(toolbar)
     await Promise.all([
       expect(first).rejects.toThrow('decode failed'),
+      expect(toolbar).rejects.toThrow('decode failed'),
       expect(mask(icon(), 18)).rejects.toThrow('decode failed'),
     ])
     await expect(mask(icon(), 22.5)).rejects.toThrow('decode failed')
-    expect(decode).toHaveBeenCalledTimes(3)
+    expect(decode).toHaveBeenCalledTimes(4)
   } finally {
     decode.mockRestore()
   }
