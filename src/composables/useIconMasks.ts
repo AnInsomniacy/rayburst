@@ -1,11 +1,17 @@
-/** @fileoverview Linux WebKitGTK small-icon antialiasing for static monochrome Ionicons. */
+/** @fileoverview Linux WebKitGTK antialiasing for monochrome Ionicons and Naive UI status icons. */
 import { onMounted, onScopeDispose, watch } from 'vue'
 import { useDevicePixelRatio } from '@vueuse/core'
 import { logger } from '@shared/logger'
 import { createIconMaskCache } from '@shared/utils/iconMask'
 import { usePlatform } from './usePlatform'
 
-const selector = 'i.n-icon:not([data-native-icon])'
+const selector = [
+  'i.n-icon:not([data-native-icon])',
+  '.n-message__icon:not(.n-message__icon--loading-type) > i.n-base-icon',
+  '.n-alert__icon > i.n-base-icon',
+  'i.n-base-icon.n-dialog__icon',
+].join(', ')
+const statusViewBoxes = new Set(['0 0 48 48', '0 0 28 28', '0 0 24 24'])
 
 export function useIconMasks() {
   if (!usePlatform().isLinux.value) return
@@ -24,7 +30,9 @@ export function useIconMasks() {
     const svg = icon.firstElementChild
     const ratio = pixelRatio.value
     const pixels = width * ratio
-    if (!(svg instanceof SVGSVGElement) || svg.getAttribute('viewBox') !== '0 0 512 512' || pixels < 1 || pixels > 96) {
+    const viewBox = svg?.getAttribute('viewBox') ?? ''
+    const supported = icon.classList.contains('n-base-icon') ? statusViewBoxes.has(viewBox) : viewBox === '0 0 512 512'
+    if (!(svg instanceof SVGSVGElement) || !supported || pixels < 1 || pixels > 96) {
       clear(icon)
       return
     }

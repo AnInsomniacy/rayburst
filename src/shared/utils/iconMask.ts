@@ -108,7 +108,8 @@ async function rasterize(svg: SVGSVGElement, pixels: number): Promise<string> {
   const image = new Image()
   const vector = svg.cloneNode(true)
   if (!(vector instanceof SVGSVGElement)) throw new Error('Expected an SVG icon')
-  compensateStrokes(vector, pixels)
+  const hasStrokes = svg.querySelector('[stroke]:not([stroke="none"])') !== null
+  if (hasStrokes) compensateStrokes(vector, pixels)
   vector.setAttribute('width', String(pixels * SCALE))
   vector.setAttribute('height', String(pixels * SCALE))
   const xml = new XMLSerializer().serializeToString(vector)
@@ -124,7 +125,7 @@ async function rasterize(svg: SVGSVGElement, pixels: number): Promise<string> {
   canvas.width = canvas.height = size
   const mask = context.createImageData(size, size)
   averageAlpha(source.data, mask.data, size)
-  if (svg.querySelector('[stroke]')) hintStrokes(mask.data, size)
+  if (hasStrokes) hintStrokes(mask.data, size)
   context.putImageData(mask, 0, 0)
   return canvas.toDataURL()
 }

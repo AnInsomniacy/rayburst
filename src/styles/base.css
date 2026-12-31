@@ -25,10 +25,10 @@ body,
   -moz-osx-font-smoothing: grayscale;
 }
 
-.n-icon[data-sampled] > svg {
+:is(.n-icon, .n-base-icon)[data-sampled] > svg {
   visibility: hidden;
 }
-.n-icon[data-sampled]::after {
+:is(.n-icon, .n-base-icon)[data-sampled]::after {
   content: '';
   position: absolute;
   inset: 0 auto auto 0;
