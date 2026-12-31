@@ -573,7 +573,7 @@ function selectBatchAction(key: string | number) {
       ><MTooltip>
         <template #trigger>
           <NButton
-            class="add-task-button"
+            class="smooth-circle-icon"
             type="primary"
             circle
             :bordered="false"
@@ -582,7 +582,7 @@ function selectBatchAction(key: string | number) {
             @click="showAddTask"
           >
             <template #icon>
-              <NIcon><AddOutline /></NIcon>
+              <NIcon data-native-icon><AddOutline /></NIcon>
             </template>
           </NButton>
         </template>
@@ -597,7 +597,7 @@ function selectBatchAction(key: string | number) {
         :value="currentSort.field"
         @select="selectSort"
       >
-        <NButton quaternary circle size="small" :aria-label="t('task.sort-by')">
+        <NButton class="smooth-circle-icon" quaternary circle size="small" :aria-label="t('task.sort-by')">
           <template #icon
             ><NIcon><SwapVerticalOutline /></NIcon
           ></template>
@@ -607,6 +607,7 @@ function selectBatchAction(key: string | number) {
       ><MTooltip>
         <template #trigger>
           <NButton
+            class="smooth-circle-icon"
             quaternary
             circle
             size="small"
@@ -630,6 +631,7 @@ function selectBatchAction(key: string | number) {
       <MTooltip>
         <template #trigger>
           <NButton
+            class="smooth-circle-icon"
             quaternary
             circle
             size="small"
@@ -661,8 +663,11 @@ function selectBatchAction(key: string | number) {
   display: inline-flex;
   flex-shrink: 0;
 }
-.add-task-button {
-  mask-image: radial-gradient(circle closest-side, #000 calc(100% - 1px), transparent 100%);
+/* The slot already fills its parent. Translating it resamples the mask at fractional zoom. */
+.toolbar-action
+  :deep(.n-button__icon .n-icon-slot:has(> .n-icon[data-sampled]):not([class*='icon-switch-transition'])) {
+  top: 0;
+  transform: none;
 }
 .checked-count {
   align-items: center;

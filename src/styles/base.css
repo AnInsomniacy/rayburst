@@ -25,6 +25,28 @@ body,
   -moz-osx-font-smoothing: grayscale;
 }
 
+.n-icon[data-sampled] > svg {
+  visibility: hidden;
+}
+.n-icon[data-sampled]::after {
+  content: '';
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: var(--icon-mask-size);
+  height: var(--icon-mask-size);
+  background: currentColor;
+  mask: var(--icon-mask) center / 100% 100% no-repeat;
+  opacity: var(--n-opacity, 1);
+  pointer-events: none;
+}
+
+.smooth-circle-icon,
+.clock-pill,
+.lock-pill,
+.update-status-icon {
+  mask-image: radial-gradient(circle closest-side, #000 calc(100% - 1px), transparent 100%);
+}
+
 /* ── Scrollbar (M3-aware) ──────────────────────────────────────────── */
 /* Width is 6px instead of 8px to avoid overlapping the ~8px CSD       */
 /* (Client-Side Decoration) resize margin that Tauri creates on all    */
