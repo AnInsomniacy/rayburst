@@ -1,14 +1,11 @@
+<script lang="ts">
+/** @fileoverview Single-surface progress bar with device-pixel-aligned thickness. */
+import { createSharedComposable, useDevicePixelRatio } from '@vueuse/core'
+
+const useProgressPixelRatio = createSharedComposable(useDevicePixelRatio)
+</script>
+
 <script setup lang="ts">
-/** @fileoverview Determinate progress bar that moves only on the compositor.
- *
- * The fill is scaled, never resized: a width or max-width change re-lays out
- * and repaints the list on every frame of its transition, and an endless
- * sweep keeps doing so for every active download (#799).
- *
- * Track and fill stay composited for good. A fill promoted only while it
- * moves is drawn at the row's unrounded offset, a pixel off the track it sits
- * in, so the bar flickered with every update on WebKitGTK (#813).
- */
 import { computed } from 'vue'
 
 const props = withDefaults(
@@ -21,7 +18,10 @@ const props = withDefaults(
   { color: 'var(--m3-primary)', height: 6 },
 )
 
-const ratio = computed(() => Math.min(Math.max(props.percentage, 0), 100) / 100)
+const { pixelRatio } = useProgressPixelRatio()
+// Snap the thickness before WebKit rounds the two edges at each row's offset.
+const barHeight = computed(() => Math.round(props.height * pixelRatio.value) / pixelRatio.value)
+const progress = computed(() => Math.min(Math.max(props.percentage, 0), 100))
 </script>
 
 <template>
@@ -30,30 +30,21 @@ const ratio = computed(() => Math.min(Math.max(props.percentage, 0), 100) / 100)
     role="progressbar"
     aria-valuemin="0"
     aria-valuemax="100"
-    :aria-valuenow="Math.round(ratio * 100)"
-    :style="{ height: `${height}px` }"
-  >
-    <div class="linear-progress__fill" :style="{ transform: `scaleX(${ratio})`, backgroundColor: color }" />
-  </div>
+    :aria-valuenow="Math.round(progress)"
+    :style="{ height: `${barHeight}px`, color, backgroundPosition: `${100 - progress}% 0` }"
+  />
 </template>
 
 <style scoped>
 .linear-progress {
-  position: relative;
-  overflow: hidden;
   border-radius: 999px;
-  background: var(--m3-outline-variant);
+  /* Slide a double-width background so WebKitGTK rounds the fill and track together. */
+  background: linear-gradient(to right, currentColor 50%, var(--m3-outline-variant) 50%) no-repeat;
+  background-size: 200% 100%;
   contain: strict;
   width: 100%;
-  will-change: transform;
-}
-.linear-progress__fill {
-  position: absolute;
-  inset: 0;
-  transform-origin: 0 50%;
-  will-change: transform;
   transition:
-    transform var(--task-motion-progress) var(--task-motion-ease),
-    background-color var(--task-motion-state) var(--task-motion-ease);
+    background-position var(--task-motion-progress) var(--task-motion-ease),
+    color var(--task-motion-state) var(--task-motion-ease);
 }
 </style>
