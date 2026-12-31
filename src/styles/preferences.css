@@ -19,6 +19,15 @@
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--scroll-fade)), transparent);
 }
 
+/* WebKitGTK resamples scrolling layers with odd device-pixel bounds.
+   Account for the scrollbar so the content stays aligned when it appears. */
+.pixel-aligned-scroll .preference-form-scroll {
+  width: round(down, 100%, var(--pixel-pair));
+}
+.pixel-aligned-scroll .preference-form-scroll::-webkit-scrollbar {
+  width: round(nearest, var(--scrollbar-size), var(--pixel-pair));
+}
+
 .preference-form-scroll > form.form-preference:last-of-type {
   padding-bottom: calc(16px + var(--scroll-fade));
 }
