@@ -668,12 +668,6 @@ function selectBatchAction(key: string | number) {
   border-radius: 0;
   mask-image: radial-gradient(circle closest-side, #000 calc(100% - 0.25px), transparent calc(100% + 0.5px));
 }
-/* The slot already fills its parent. Translating it resamples the mask at fractional zoom. */
-.toolbar-action
-  :deep(.n-button__icon .n-icon-slot:has(> .n-icon[data-sampled]):not([class*='icon-switch-transition'])) {
-  top: 0;
-  transform: none;
-}
 .checked-count {
   align-items: center;
   padding: 0 6px;

@@ -8,6 +8,12 @@
   padding: 0 16px;
 }
 
+/* The slot already fills its parent. Translating it resamples the mask at fractional zoom. */
+.n-button__icon .n-icon-slot:has(> .n-icon[data-sampled]):not([class*='icon-switch-transition']) {
+  top: 0;
+  transform: none;
+}
+
 .n-drawer-container,
 .n-modal-mask {
   overflow: hidden;
