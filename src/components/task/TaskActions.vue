@@ -572,7 +572,15 @@ function selectBatchAction(key: string | number) {
     <span key="add" class="toolbar-action"
       ><MTooltip>
         <template #trigger>
-          <NButton type="primary" circle size="small" :aria-label="t('task.new-task')" @click="showAddTask">
+          <NButton
+            class="add-task-button"
+            type="primary"
+            circle
+            :bordered="false"
+            size="small"
+            :aria-label="t('task.new-task')"
+            @click="showAddTask"
+          >
             <template #icon>
               <NIcon><AddOutline /></NIcon>
             </template>
@@ -652,6 +660,9 @@ function selectBatchAction(key: string | number) {
 .toolbar-action {
   display: inline-flex;
   flex-shrink: 0;
+}
+.add-task-button {
+  mask-image: radial-gradient(circle closest-side, #000 calc(100% - 1px), transparent 100%);
 }
 .checked-count {
   align-items: center;
