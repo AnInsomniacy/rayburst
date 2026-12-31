@@ -39,7 +39,7 @@ export function useIconMasks() {
     }
     const request = Symbol()
     pending.set(icon, request)
-    const mode = icon.closest('.linux-toolbar') ? 'toolbar' : 'default'
+    const mode = icon.closest('.task-actions') ? 'toolbar' : 'default'
     getMask(svg, pixels, mode)
       .then((mask) => {
         if (pending.get(icon) !== request || icon.firstElementChild !== svg || !icon.isConnected) return

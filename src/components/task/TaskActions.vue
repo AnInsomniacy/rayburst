@@ -20,7 +20,6 @@ import { getErrorMessage } from '@shared/utils/errorMessage'
 import { NButton, NIcon, NCheckbox, NDropdown, useDialog, type DropdownOption } from 'naive-ui'
 import MTooltip from '@/components/common/MTooltip.vue'
 import { useAppMessage } from '@/composables/useAppMessage'
-import { usePlatform } from '@/composables/usePlatform'
 import { usePreferenceStore } from '@/stores/preference'
 import {
   PROGRESS_SORT_FIELDS,
@@ -47,7 +46,6 @@ import {
 
 const props = defineProps<{ scope: 'all' | 'progress' | 'failed' | 'completed' }>()
 const { t } = useI18n()
-const { isLinux } = usePlatform()
 const appStore = useAppStore()
 const taskStore = useTaskStore()
 const preferenceStore = usePreferenceStore()
@@ -570,7 +568,7 @@ function selectBatchAction(key: string | number) {
 </script>
 
 <template>
-  <TransitionGroup name="toolbar-action" tag="div" class="task-actions" :class="{ 'linux-toolbar': isLinux }">
+  <TransitionGroup name="toolbar-action" tag="div" class="task-actions">
     <span key="add" class="toolbar-action"
       ><MTooltip>
         <template #trigger>
@@ -666,7 +664,7 @@ function selectBatchAction(key: string | number) {
   flex-shrink: 0;
 }
 /* Let the mask draw the entire edge instead of clipping it a second time. */
-.linux-toolbar .smooth-circle-icon {
+.task-actions .smooth-circle-icon {
   border-radius: 0;
   mask-image: radial-gradient(circle closest-side, #000 calc(100% - 0.25px), transparent calc(100% + 0.5px));
 }
