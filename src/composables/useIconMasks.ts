@@ -13,6 +13,14 @@ const selector = [
 ].join(', ')
 const statusViewBoxes = new Set(['0 0 48 48', '0 0 28 28', '0 0 24 24'])
 
+function iconMaskMode(icon: HTMLElement, pixels: number) {
+  if (icon.closest('.task-actions')) return 'toolbar'
+  if (icon.closest('.sidebar-item, .task-item-actions')) return pixels < 18 ? 'compact' : 'toolbar'
+  if (icon.closest('.compact-status, .status-tag, .pref-icon-button, .pref-action-button')) return 'compact'
+  if (icon.closest('.n-button')?.closest('.preference-view, #preference-actions')) return 'compact'
+  return 'default'
+}
+
 export function useIconMasks() {
   if (!usePlatform().isLinux.value) return
   const { pixelRatio } = useDevicePixelRatio()
@@ -39,7 +47,7 @@ export function useIconMasks() {
     }
     const request = Symbol()
     pending.set(icon, request)
-    const mode = icon.closest('.task-actions') ? 'toolbar' : 'default'
+    const mode = iconMaskMode(icon, pixels)
     getMask(svg, pixels, mode)
       .then((mask) => {
         if (pending.get(icon) !== request || icon.firstElementChild !== svg || !icon.isConnected) return

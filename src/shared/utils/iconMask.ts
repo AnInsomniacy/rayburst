@@ -1,7 +1,7 @@
 /** @fileoverview Rasterize monochrome icons at four samples per axis, caching alpha independently of color. */
 const SCALE = 4
 const CACHE_LIMIT = 256
-type MaskMode = 'default' | 'toolbar'
+type MaskMode = 'default' | 'toolbar' | 'compact'
 
 // Score all four subpixel origins per axis in one pass. A stroke split across
 // neighboring pixels has more partially covered pixels than an aligned stroke.
@@ -111,12 +111,13 @@ export function hintStrokes(mask: Uint8ClampedArray, size: number) {
   }
 }
 
-export function compensateStrokes(vector: SVGSVGElement, pixels: number) {
+export function compensateStrokes(vector: SVGSVGElement, pixels: number, mode: 'default' | 'compact' = 'default') {
   const unitsPerPixel = 512 / pixels
+  // Dense glyphs need a clear gap between adjacent strokes even at fractional zoom.
+  const limit = mode === 'compact' ? 1.125 : 1.55
   for (const path of vector.querySelectorAll('[stroke="currentColor"][stroke-width]')) {
     const width = Number(path.getAttribute('stroke-width')) / unitsPerPixel
-    // Limit growth on dense icons and taper off as strokes approach 1.55 device pixels.
-    const extra = Math.min(0.2, width * 0.16, 1.55 - width)
+    const extra = Math.min(0.2, width * 0.16, limit - width)
     if (extra > 0) path.setAttribute('stroke-width', String((width + extra) * unitsPerPixel))
   }
 }
@@ -126,8 +127,8 @@ async function rasterize(svg: SVGSVGElement, pixels: number, mode: MaskMode): Pr
   const image = new Image()
   const vector = svg.cloneNode(true)
   if (!(vector instanceof SVGSVGElement)) throw new Error('Expected an SVG icon')
-  const hint = mode === 'default' && svg.querySelector('[stroke]:not([stroke="none"])') !== null
-  if (hint) compensateStrokes(vector, pixels)
+  const hint = mode !== 'toolbar' && svg.querySelector('[stroke]:not([stroke="none"])') !== null
+  if (hint) compensateStrokes(vector, pixels, mode)
   vector.setAttribute('width', String(pixels * SCALE))
   vector.setAttribute('height', String(pixels * SCALE))
   const xml = new XMLSerializer().serializeToString(vector)

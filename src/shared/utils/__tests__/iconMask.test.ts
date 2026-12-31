@@ -18,6 +18,17 @@ it.each([
   expect(hidden.getAttribute('stroke-width')).toBe('0')
 })
 
+it.each([
+  [14, 1.015],
+  [17.5, 1.125],
+  [20, 1.25],
+])('preserves small icon gaps at %d device pixels', (pixels, expected) => {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg')
+  svg.innerHTML = '<path stroke="currentColor" stroke-width="32"/>'
+  compensateStrokes(svg, pixels, 'compact')
+  expect((Number(svg.firstElementChild?.getAttribute('stroke-width')) * pixels) / 512).toBeCloseTo(expected)
+})
+
 it.each(['horizontal', 'vertical'])(
   'concentrates a split %s stroke without losing coverage or closing gaps',
   (axis) => {
@@ -100,16 +111,19 @@ it('separates toolbar masks, shares identical requests and retries after decode 
   try {
     const first = mask(icon(), 22.5)
     expect(mask(icon(), 22.5)).toBe(first)
+    const compact = mask(icon(), 22.5, 'compact')
+    expect(compact).not.toBe(first)
     const toolbar = mask(icon(), 22.5, 'toolbar')
     expect(toolbar).not.toBe(first)
     expect(mask(icon(), 22.5, 'toolbar')).toBe(toolbar)
     await Promise.all([
       expect(first).rejects.toThrow('decode failed'),
       expect(toolbar).rejects.toThrow('decode failed'),
+      expect(compact).rejects.toThrow('decode failed'),
       expect(mask(icon(), 18)).rejects.toThrow('decode failed'),
     ])
     await expect(mask(icon(), 22.5)).rejects.toThrow('decode failed')
-    expect(decode).toHaveBeenCalledTimes(4)
+    expect(decode).toHaveBeenCalledTimes(5)
   } finally {
     decode.mockRestore()
   }
