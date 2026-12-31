@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /** @fileoverview Main application layout with application shell and IPC event handling. */
 import { computed, ref, nextTick, watch } from 'vue'
-import { useMediaQuery } from '@vueuse/core'
+import { useDevicePixelRatio, useMediaQuery } from '@vueuse/core'
 import { useRoute, useRouter } from 'vue-router'
 import { onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -108,6 +108,7 @@ const rememberChoice = ref(false)
 const pendingTrayHide = ref(false)
 const isMaximized = ref(false)
 const { platform: currentPlatform, isMac, isLinux } = usePlatform()
+const { pixelRatio } = useDevicePixelRatio()
 // Window managers that force server-side decorations draw their own buttons (#533).
 const systemTitleBar = computed(() => isLinux.value && preferenceStore.config.systemTitleBar)
 watch(
@@ -802,7 +803,11 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div id="container" :class="{ 'nav-compact': compactNavigation }">
+  <div
+    id="container"
+    :class="{ 'nav-compact': compactNavigation, 'pixel-aligned-scroll': isLinux }"
+    :style="isLinux ? { '--pixel-pair': `${2 / pixelRatio}px` } : undefined"
+  >
     <!-- Minimal progress bar during engine initialization / restart -->
     <Transition name="engine-slide">
       <div v-if="engineStore.isBusy" class="engine-banner">
@@ -969,6 +974,11 @@ onUnmounted(() => {
   position: relative;
   overflow: hidden;
   background: var(--main-bg);
+}
+@supports (width: round(down, 100%, 2px)) {
+  #container.pixel-aligned-scroll {
+    grid-template-columns: round(nearest, var(--sidebar-width), var(--pixel-pair)) minmax(0, 1fr);
+  }
 }
 .window-chrome {
   grid-column: 1 / -1;

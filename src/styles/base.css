@@ -33,9 +33,13 @@ body,
 /* hitbox, making it un-draggable and "sticky" after a window resize.   */
 /* 6px breaks the full overlap. macOS/Windows are unaffected — their    */
 /* WMs handle resize outside the webview. Ref: tao#892, wry#1167.      */
+:root {
+  --scrollbar-size: 6px;
+}
+
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: var(--scrollbar-size);
+  height: var(--scrollbar-size);
 }
 
 ::-webkit-scrollbar-thumb {
