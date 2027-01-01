@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 use tauri::AppHandle;
-use zbus::names::InterfaceName;
+use zbus::{names::InterfaceName, proxy::MethodFlags};
 
 use super::FloatMode;
 
@@ -35,8 +35,7 @@ struct Model {
 /// moments; only a tray that stays gone leaves the window as the way back in.
 const WATCHER_GRACE: Duration = Duration::from_secs(10);
 
-/// Whether logind reports the user's session as locked; `None` when it cannot
-/// be asked, which leaves the grace as the only wait.
+/// Whether logind reports the user's session as locked, if available.
 async fn session_locked() -> Option<bool> {
     let read = async {
         let bus = zbus::Connection::system().await?;
@@ -54,6 +53,58 @@ async fn session_locked() -> Option<bool> {
     read.await
         .inspect_err(|error| log::warn!("tray:lock-state-unavailable error={error}"))
         .ok()
+}
+
+/// GNOME can drop the watcher when the screen blanks without locking.
+/// Ask the running screen saver only; an absent or unresponsive service
+/// must not prevent recovery on a desktop with a genuinely missing tray.
+async fn gnome_screensaver_active() -> bool {
+    const SERVICE: &str = "org.gnome.ScreenSaver";
+    let read = async {
+        let bus = zbus::Connection::session().await?;
+        let proxy = zbus::Proxy::new(&bus, SERVICE, "/org/gnome/ScreenSaver", SERVICE).await?;
+        proxy
+            .call_with_flags("GetActive", MethodFlags::NoAutoStart.into(), &())
+            .await
+    };
+    matches!(
+        tokio::time::timeout(Duration::from_secs(1), read).await,
+        Ok(Ok(Some(true)))
+    )
+}
+
+/// The name can be back on the bus before ksni delivers watcher_online.
+/// Only check a lost name: a watcher that rejected registration can still
+/// own its name and must not suppress the fallback.
+async fn watcher_has_returned() -> bool {
+    let read = async {
+        let bus = zbus::Connection::session().await?;
+        let dbus = zbus::fdo::DBusProxy::new(&bus).await?;
+        let name = "org.kde.StatusNotifierWatcher".try_into()?;
+        zbus::Result::Ok(dbus.name_has_owner(name).await?)
+    };
+    matches!(
+        tokio::time::timeout(Duration::from_secs(1), read).await,
+        Ok(Ok(true))
+    )
+}
+
+#[derive(Default)]
+struct WatcherGrace {
+    deferred: bool,
+}
+
+impl WatcherGrace {
+    /// Give the panel one full grace period after wake or unlock.
+    fn expired(&mut self, locked: bool, screensaver_active: bool) -> bool {
+        let was_deferred = self.deferred;
+        self.deferred = locked || screensaver_active;
+        if self.deferred && !was_deferred {
+            let reason = if locked { "locked" } else { "blanked" };
+            log::info!("tray:watcher-offline-{reason}");
+        }
+        !self.deferred && !was_deferred
+    }
 }
 
 struct NativeTray {
@@ -113,28 +164,29 @@ impl ksni::Tray for NativeTray {
     }
     fn watcher_offline(&self, reason: ksni::OfflineReason) -> bool {
         log::warn!("tray:watcher-offline reason={reason:?}");
+        let lost_name = matches!(reason, ksni::OfflineReason::No);
         let change = self.watcher.fetch_add(1, Ordering::SeqCst) + 1;
         let (app, watcher) = (self.app.clone(), self.watcher.clone());
         tauri::async_runtime::spawn(async move {
-            // GNOME drops the watcher while the screen is locked, so a locked
-            // session keeps the window hidden and the grace restarts on unlock.
-            let mut locked = false;
+            let mut grace = WatcherGrace::default();
             loop {
                 tokio::time::sleep(WATCHER_GRACE).await;
                 if watcher.load(Ordering::SeqCst) != change {
                     return;
                 }
-                match (session_locked().await, locked) {
-                    (Some(true), false) => {
-                        log::info!("tray:watcher-offline-locked");
-                        locked = true;
-                    }
-                    (Some(true), true) => {}
-                    (_, true) => locked = false,
-                    (_, false) => break,
+                let locked = session_locked().await == Some(true);
+                let screensaver_active = !locked && gnome_screensaver_active().await;
+                if grace.expired(locked, screensaver_active) {
+                    break;
                 }
             }
-            super::request_main_window(&app, "tray-watcher-offline", true);
+            if lost_name && watcher_has_returned().await {
+                return;
+            }
+            // A reconnect or another outage during the queries supersedes this one.
+            if watcher.load(Ordering::SeqCst) == change {
+                super::request_main_window(&app, "tray-watcher-offline", true);
+            }
         });
         true
     }
@@ -328,4 +380,32 @@ pub fn setup_tray(app: &AppHandle) -> Result<TrayMenuState, Box<dyn std::error::
 /// name instead, as ksni and Chromium do (#825).
 fn sandboxed() -> bool {
     std::path::Path::new("/.flatpak-info").exists() || std::env::var_os("SNAP").is_some()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WatcherGrace;
+
+    #[test]
+    fn blank_without_lock_defers_recovery_until_a_full_grace_after_wake() {
+        let mut grace = WatcherGrace::default();
+        assert!(!grace.expired(false, true));
+        assert!(!grace.expired(false, true));
+        assert!(!grace.expired(false, false));
+        assert!(grace.expired(false, false));
+    }
+
+    #[test]
+    fn locking_during_blanking_keeps_the_window_hidden_until_unlock() {
+        let mut grace = WatcherGrace::default();
+        assert!(!grace.expired(false, true));
+        assert!(!grace.expired(true, false));
+        assert!(!grace.expired(false, false));
+        assert!(grace.expired(false, false));
+    }
+
+    #[test]
+    fn missing_tray_on_an_active_desktop_recovers_after_the_first_grace() {
+        assert!(WatcherGrace::default().expired(false, false));
+    }
 }
